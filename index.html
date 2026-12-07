@@ -110,6 +110,12 @@
   .touch-btn.active { background: rgba(255,122,26,.85); border-color: #ffb347; }
   #btn-reload { right: 30px; bottom: 132px; width: 62px; height: 62px; font-size: 11px; line-height: 58px; }
   #btn-run { right: 122px; bottom: 26px; width: 62px; height: 62px; font-size: 11px; line-height: 58px; }
+  #btn-car { right: 216px; bottom: 26px; width: 62px; height: 62px; font-size: 20px; line-height: 58px; }
+  /* Phase 2 stance buttons (left column, above the joystick): JUMP / CROUCH /
+     PRONE — same .touch-btn style + .active state as SCOPE/ZOOM. */
+  #btn-jump { left: 22px; bottom: 164px; width: 62px; height: 62px; font-size: 11px; line-height: 58px; }
+  #btn-crouch { left: 96px; bottom: 164px; width: 62px; height: 62px; font-size: 11px; line-height: 58px; }
+  #btn-prone { left: 170px; bottom: 164px; width: 62px; height: 62px; font-size: 11px; line-height: 58px; }
   #btn-mute { position: absolute; top: 64px; left: 14px; pointer-events: auto; z-index: 31;
     background: rgba(0,0,0,.5); color: #ffb347; border: 1px solid #6b4423; border-radius: 8px;
     padding: 6px 12px; font-size: 13px; cursor: pointer; }
@@ -164,6 +170,10 @@
   <div id="btn-zoom" class="touch-btn">2×</div>
   <div id="btn-reload" class="touch-btn">RELOAD</div>
   <div id="btn-run" class="touch-btn">RUN</div>
+  <div id="btn-car" class="touch-btn">🚗</div>
+  <div id="btn-jump" class="touch-btn">JUMP</div>
+  <div id="btn-crouch" class="touch-btn">CROUCH</div>
+  <div id="btn-prone" class="touch-btn">PRONE</div>
 </div>
 <button id="btn-mute" class="hidden">🔊 SOUND ON</button>
 <button id="btn-pause" class="hidden">II PAUSE</button>
@@ -179,8 +189,8 @@
   <button id="btn-start" class="big-btn" disabled>START MISSION</button>
   <div class="howto">
     <b>WASD / ARROWS</b> move &nbsp;·&nbsp; <b>MOUSE DRAG</b> look &amp; aim (up/down) &nbsp;·&nbsp; <b>CLICK</b> fire &nbsp;·&nbsp; <b>RIGHT MOUSE</b> scope (toggle)<br>
-    <b>R</b> reload &nbsp;·&nbsp; <b>SHIFT</b> run &nbsp;·&nbsp; <b>V / WHEEL</b> scope zoom 2× / 6× &nbsp;·&nbsp; <b>M</b> mute &nbsp;·&nbsp; <b>P / PAUSE</b> pause<br>
-    On mobile: left joystick to move, drag to look, FIRE / SCOPE / ZOOM / RELOAD / PAUSE buttons.
+    <b>R</b> reload &nbsp;·&nbsp; <b>SHIFT</b> run &nbsp;·&nbsp; <b>V / WHEEL</b> scope zoom 2× / 6× &nbsp;·&nbsp; <b>M</b> mute &nbsp;·&nbsp; <b>P / PAUSE</b> pause &nbsp;·&nbsp; <b>E</b> drive car<br>
+    On mobile: left joystick to move, drag to look, FIRE / SCOPE / ZOOM / RELOAD / PAUSE / CAR buttons.
   </div>
 </div>
 
@@ -215,6 +225,11 @@ import { mergeGeometries } from './BufferGeometryUtils.js';
 let soldierLoaded = false, soldierError = null;
 let envLoaded = false, envError = null, envMode = 'procedural'; // 'procedural' | 'meshy'
 let envTried = false, envSwapDone = false;
+// Meshy city + car assets (Dell: the whole city is Meshy apartment + house,
+// plus the drivable pickup). Same up-front declaration rule as the soldier.
+let apartmentLoaded = false, apartmentError = null, apartmentTemplate = null;
+let houseLoaded = false, houseError = null, houseTemplate = null;
+let carLoaded = false, carError = null, carGLB = null, carGroup = null;
 let loadFrac = 0, loadDone = false;
 let audioReady = false, audioCtx = null, masterGain = null, muted = false;
 let started = false, paused = false, gameOver = false, won = false;
@@ -223,6 +238,9 @@ let started = false, paused = false, gameOver = false, won = false;
 const CFG = {
   worldHalf: 490,            // playable bounds (+-490 m), procedural city is 1000x1000
   walkSpeed: 5.5, runSpeed: 9.5, // run a touch faster so 1 km crossings don't drag
+  crouchSpeed: 2.75, proneSpeed: 1.65, // jongkok / tiarap crawl — slower, lower profile
+  jumpVel: 8, gravity: 18, // loncat: v0 8 m/s, g 18 -> ~1.8 m high, ~0.9 s air time
+  proneFrame: 3.2, // Prone_Reload frozen frame: lying flat, rifle aimed forward
   magSize: 30, reloadTime: 1.6, fireInterval: 0.12,
   enemyTotal: 10, enemyMaxAlive: 5, enemyHP: 100, playerHP: 100,
   enemyRange: 46, enemyDamage: 8,
@@ -230,6 +248,8 @@ const CFG = {
   aimFwd: 10, // camera look target sits this far ahead of the soldier (see aimPoint)
   fovNormal: 55, fovScopeClose: 28, fovScopeLong: 9, // M4 telescopic scope: 2x close / 6x long
   scopeDist: 9,
+  houseScale: 1.5,    // ruined house GLB is 3.5 m tall — scaled to ~5.3 m so it reads as a house, not a shed
+  carMaxSpeed: 16, carReverseSpeed: 6, carTurnRate: 1.6, // drivable pickup (GTA-style)
 };
 
 // ---------- State ----------
@@ -240,13 +260,14 @@ const S = {
   camDist: CFG.camDistDefault, camDistTarget: CFG.camDistDefault,
   keys: {}, joyX: 0, joyY: 0, joyActive: false,
   moving: false, running: false, stepPhase: 0,
+  crouched: false, prone: false, jumping: false, vy: 0, yOffset: 0, // Phase 2 stances (C/X/Space)
   health: CFG.playerHP, lastDamageAt: -99,
   ammo: CFG.magSize, reloading: false, reloadEndAt: 0, lastShotAt: -99,
   firing: false, scoped: false, scopeZoom: 'close', fov: CFG.fovNormal, camKick: 0,
   kills: 0, spawned: 0, shotsFired: 0, shotsHit: 0,
-  missionStartAt: 0, elapsed: 0, runTouch: false,
+  missionStartAt: 0, elapsed: 0, runTouch: false, onCar: false,
   dragId: null, lastPX: 0, lastPY: 0,
-  pinchDist: 0,
+  pinchDist: 0, indoors: false,
 };
 
 // ---------- DOM (all grabbed once, up front) ----------
@@ -263,7 +284,7 @@ const hudEl = $('hud'), loadBarEl = $('load-bar'), loadTextEl = $('load-text'),
   scopeLabelEl = $('scope-label'), btnScopeEl = $('btn-scope'), btnZoomEl = $('btn-zoom'),
   reloadTipEl = $('reload-tip'), toastEl = $('toast'),
   touchUiEl = $('touch-ui'), joyBaseEl = $('joy-base'), joyKnobEl = $('joy-knob'),
-  btnMuteEl = $('btn-mute'), btnPauseEl = $('btn-pause'), envBadgeEl = $('env-badge');
+  btnMuteEl = $('btn-mute'), btnPauseEl = $('btn-pause'), btnCarEl = $('btn-car'), envBadgeEl = $('env-badge');
 
 // ---------- Three.js core ----------
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -551,6 +572,52 @@ const envGroup = new THREE.Group();
 envGroup.visible = false;
 scene.add(envGroup);
 
+// MESHY CITY plots (Dell: the whole city is Meshy apartment + house only —
+// no procedural box buildings). Reserved synchronously in buildProceduralCity
+// so rubble/wrecks never overlap them; the GLB clones are placed on the
+// reserved plots when the models load (see placeMeshyInstances).
+const meshyPlots = { apartments: [], houses: [] };
+const MESHY_APT_MAX = 18, MESHY_HOUSE_MAX = 150;
+
+// ---------- Enterable interiors (Dell: "where's the fun if you can't go
+// inside") ----------
+// The Meshy shells are exterior-only, so each enterable building gets a
+// simple procedural ground-floor room built INSIDE its footprint: a floor
+// plane + 4 walls (the front wall split around a doorway). The doorway is
+// aligned with the model's real door — measured from the Meshy renders
+// (apartment street view: door centre local x +0.86 m; house: centred) —
+// and widened to 1.8 m because the model's door (~0.9 m) is narrower than
+// the soldier's 1.3 m collision diameter; the widened opening reads as a
+// ruined, blown-out doorway, which suits a war-torn building.
+// All houses are enterable (1 storey, simplest) + the 2 apartments closest
+// to the plaza. Enterable buildings use plaza-facing rotations snapped to
+// multiples of 90° — the collision system is axis-aligned boxes only, so a
+// rotated room would not line up with its walls.
+const DOOR_W = 1.8;          // doorway clear width (player needs > 1.3 m)
+const DOOR_APT_X = 0.86;     // apartment door centre, local x (measured)
+const DOOR_HOUSE_X = 0;      // house door centre, local x (measured)
+const APT_WALL_H = 3.1;      // apartment ground-floor wall height (>3 = viewBlocker)
+const HOUSE_WALL_H = 3.2;    // house interior wall height (>3 = viewBlocker)
+const WALL_T = 0.3;          // interior wall thickness
+const enterableInteriors = []; // {cx, cz, hx, hz, rot} world axis-aligned room rects
+// Rotate a local (x,z) by rotation.y (three.js convention).
+function rotXZ(x, z, rot) {
+  const c = Math.cos(rot), s = Math.sin(rot);
+  return [x * c + z * s, -x * s + z * c];
+}
+// Rotation (multiple of 90°) that points the model's local +Z face (its
+// real door) toward the plaza, so every doorway faces the city centre.
+function plazaRot(bx, bz) {
+  return Math.round(Math.atan2(-bx, -bz) / (Math.PI / 2)) * (Math.PI / 2);
+}
+// The enterable room containing (x,z), or null.
+function interiorAt(x, z) {
+  for (const r of enterableInteriors) {
+    if (Math.abs(x - r.cx) < r.hx && Math.abs(z - r.cz) < r.hz) return r;
+  }
+  return null;
+}
+
 const WORLD = { half: CFG.worldHalf, streetHalf: 6, plazaR: 26 };
 const smokeSprites = [];
 
@@ -687,107 +754,6 @@ function makeGroundTexture() {
   return tex;
 }
 
-// Facade tile: ONE floor of a war-torn apartment block (256x128), tiled
-// across each building via geometry UVs so windows stay correctly sized on
-// any building height. 3 variants (different lit-window patterns/damage).
-// Returns { map, emissive } — the emissive canvas holds ONLY the lit
-// windows, so they glow warm at dusk without lighting the whole facade.
-function makeFacadeTile(variant) {
-  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128;
-  const ev = document.createElement('canvas'); ev.width = 256; ev.height = 128;
-  const g = cv.getContext('2d'), e = ev.getContext('2d');
-  const rnd = mulberry32(1000 + variant * 77);
-  const bases = ['#8a7a66', '#96714f', '#7d766c'];
-  g.fillStyle = bases[variant % bases.length]; g.fillRect(0, 0, 256, 128);
-  e.fillStyle = '#000'; e.fillRect(0, 0, 256, 128);
-  // concrete noise + vertical grime streaks
-  for (let i = 0; i < 900; i++) {
-    const v = 70 + rnd() * 60;
-    g.fillStyle = `rgba(${v | 0},${(v * 0.92) | 0},${(v * 0.85) | 0},${0.12 + rnd() * 0.25})`;
-    g.fillRect(rnd() * 256, rnd() * 128, 1 + rnd() * 3, 1 + rnd() * 3);
-  }
-  for (let i = 0; i < 14; i++) {
-    const x = rnd() * 256, w = 2 + rnd() * 5, len = 20 + rnd() * 60;
-    g.fillStyle = 'rgba(45,35,22,0.22)';
-    g.fillRect(x, rnd() * 40, w, len);
-  }
-  // floor band + 4 windows per floor tile
-  g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(0, 0, 256, 5);
-  g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(0, 122, 256, 6);
-  for (let i = 0; i < 4; i++) {
-    const x = 14 + i * 62, y = 26, w = 34, h = 52;
-    const r = rnd();
-    if (r < 0.22) {
-      // broken window: dark + jagged crack + missing pane (readable, not black)
-      g.fillStyle = '#1c1510'; g.fillRect(x, y, w, h);
-      g.strokeStyle = 'rgba(200,180,150,0.7)'; g.lineWidth = 1;
-      g.beginPath(); g.moveTo(x + 4, y + 8); g.lineTo(x + w / 2, y + h / 2); g.lineTo(x + w - 5, y + 10); g.stroke();
-      g.beginPath(); g.moveTo(x + w / 2, y + 4); g.lineTo(x + w / 2, y + h - 6); g.stroke();
-    } else if (r < 0.52) {
-      // lit window: warm glass + glow on the emissive map
-      const warm = ['#ffb35c', '#ff9a3c', '#ffd27a'][(rnd() * 3) | 0];
-      g.fillStyle = warm; g.fillRect(x, y, w, h);
-      g.fillStyle = 'rgba(60,30,5,0.55)'; g.fillRect(x, y + h - 12, w, 12);
-      e.fillStyle = warm; e.fillRect(x - 1, y - 1, w + 2, h + 2);
-    } else {
-      // dark intact glass with a soft daylight reflection
-      g.fillStyle = '#3a322a'; g.fillRect(x, y, w, h);
-      g.fillStyle = 'rgba(200,220,240,0.28)'; g.fillRect(x + 3, y + 4, 6, h - 8);
-    }
-    // frame + mullion
-    g.strokeStyle = 'rgba(15,10,6,0.8)'; g.lineWidth = 2; g.strokeRect(x, y, w, h);
-    g.beginPath(); g.moveTo(x + w / 2, y); g.lineTo(x + w / 2, y + h); g.stroke();
-    // grime drip under the window
-    g.fillStyle = 'rgba(15,10,6,0.20)';
-    g.fillRect(x + 4, y + h, w - 8, 8 + rnd() * 14);
-  }
-  // damage: cracks + spall patches + rust bleed
-  for (let i = 0; i < 4 + variant; i++) {
-    let x = rnd() * 256, y = rnd() * 128;
-    g.strokeStyle = 'rgba(28,20,12,0.6)'; g.lineWidth = 1;
-    g.beginPath(); g.moveTo(x, y);
-    for (let j = 0; j < 4; j++) { x += (rnd() - 0.5) * 30; y += rnd() * 22; g.lineTo(x, y); }
-    g.stroke();
-  }
-  for (let i = 0; i < 5; i++) {
-    const x = rnd() * 256, y = rnd() * 128, r = 4 + rnd() * 10;
-    g.fillStyle = 'rgba(50,38,24,0.3)';
-    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-    g.fillStyle = 'rgba(122,66,26,0.5)';
-    g.fillRect(x - 1, y, 3, 10 + rnd() * 16);
-  }
-  const map = new THREE.CanvasTexture(cv);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  const emissive = new THREE.CanvasTexture(ev);
-  emissive.colorSpace = THREE.SRGBColorSpace;
-  emissive.wrapS = emissive.wrapT = THREE.RepeatWrapping;
-  return { map, emissive };
-}
-
-// Tile a box's side-face UVs so the one-floor facade tile repeats every
-// tileW metres horizontally and tileH metres vertically (windows stay
-// correctly sized on any building). BoxGeometry UV order: +x, -x, +y, -y,
-// +z, -z (4 verts each).
-function tileBoxUVs(geo, w, h, d, tileW, tileH) {
-  const uv = geo.attributes.uv;
-  const faces = [
-    { u: d / tileW, v: h / tileH }, // +x
-    { u: d / tileW, v: h / tileH }, // -x
-    { u: 1, v: 1 },                 // +y roof (own material)
-    { u: 1, v: 1 },                 // -y bottom
-    { u: w / tileW, v: h / tileH }, // +z
-    { u: w / tileW, v: h / tileH }, // -z
-  ];
-  for (let f = 0; f < 6; f++) {
-    for (let i = 0; i < 4; i++) {
-      const idx = f * 4 + i;
-      uv.setXY(idx, uv.getX(idx) * faces[f].u, uv.getY(idx) * faces[f].v);
-    }
-  }
-  uv.needsUpdate = true;
-}
-
 // Apply rotation (Euler) then translation to a geometry, in place.
 function xformGeo(geo, x, y, z, ry, rx, rz) {
   const m = new THREE.Matrix4();
@@ -807,6 +773,66 @@ function addCircleObstacle(x, z, r, height) {
   obstacles.push({ kind: 'circle', x, z, r: r + PLAYER_R });
   if (height > 3) viewBlockers.push({ kind: 'cyl', x, z, r, y0: 0, y1: height });
 }
+// True if a point falls on a plot reserved for a Meshy building — rubble
+// and wrecked cars must not spawn inside a building that only appears
+// once its GLB loads (the plot has no obstacle yet at build time).
+function inReservedPlot(x, z) {
+  for (const p of meshyPlots.apartments) if (Math.abs(x - p.x) < 14 && Math.abs(z - p.z) < 14) return true;
+  for (const p of meshyPlots.houses) if (Math.abs(x - p.x) < 12 && Math.abs(z - p.z) < 12) return true;
+  return false;
+}
+
+// Build the enterable ground-floor rooms (see the header above): for every
+// enterable plot, 4 interior walls (front split around the doorway) as
+// solid obstacles + viewBlockers, a floor plane, and the room rect for the
+// indoors test. Walls/floors are MERGED into one mesh each (2 draw calls
+// for all 152 rooms) — the same pattern as the rubble/lamp systems.
+function buildInteriors() {
+  const wallGeos = [], floorGeos = [];
+  const rooms = [];
+  for (const p of meshyPlots.apartments) if (p.enterable) rooms.push({ p, hx: 10.92 / 2 - 0.4, hz: 7.67 / 2 - 0.4, doorX: DOOR_APT_X, wallH: APT_WALL_H });
+  for (const p of meshyPlots.houses) if (p.enterable) rooms.push({ p, hx: 7.32 / 2 - 0.4, hz: 7.20 / 2 - 0.4, doorX: DOOR_HOUSE_X, wallH: HOUSE_WALL_H });
+  for (const { p, hx, hz, doorX, wallH } of rooms) {
+    const rot = p.rot;
+    const swap = Math.abs(Math.sin(rot)) > 0.5; // rot is ±90°: local x/z swap in world
+    enterableInteriors.push({ cx: p.x, cz: p.z, hx: swap ? hz : hx, hz: swap ? hx : hz, rot });
+    // wall segments in LOCAL coords: [centreX, centreZ, halfX, halfZ]
+    const segs = [
+      [0, -hz, hx, WALL_T / 2],                                                            // back
+      [-hx, 0, WALL_T / 2, hz],                                                             // left
+      [hx, 0, WALL_T / 2, hz],                                                              // right
+      [(-hx + doorX - DOOR_W / 2) / 2, hz, ((doorX - DOOR_W / 2) + hx) / 2, WALL_T / 2],     // front-left
+      [((doorX + DOOR_W / 2) + hx) / 2, hz, (hx - (doorX + DOOR_W / 2)) / 2, WALL_T / 2],     // front-right
+    ];
+    for (const [lx, lz, lhx, lhz] of segs) {
+      const [wx, wz] = rotXZ(lx, lz, rot);
+      const whx = swap ? lhz : lhx, whz = swap ? lhx : lhz;
+      const wcx = p.x + wx, wcz = p.z + wz;
+      addBoxObstacle(wcx, wcz, whx, whz, wallH);
+      const g = new THREE.BoxGeometry(whx * 2, wallH, whz * 2);
+      g.translate(wcx, wallH / 2, wcz);
+      wallGeos.push(g);
+    }
+    // floor (thin plane just above the ground so it never z-fights)
+    const f = new THREE.PlaneGeometry(hx * 2, hz * 2);
+    f.rotateX(-Math.PI / 2);
+    f.rotateY(rot);
+    f.translate(p.x, 0.02, p.z);
+    floorGeos.push(f);
+  }
+  if (wallGeos.length) {
+    const walls = new THREE.Mesh(mergeGeometries(wallGeos),
+      new THREE.MeshStandardMaterial({ color: 0x8a7a66, roughness: 0.95 }));
+    walls.receiveShadow = true;
+    procGroup.add(walls);
+  }
+  if (floorGeos.length) {
+    const floors = new THREE.Mesh(mergeGeometries(floorGeos),
+      new THREE.MeshStandardMaterial({ color: 0x6b4f35, roughness: 0.9 }));
+    floors.receiveShadow = true;
+    procGroup.add(floors);
+  }
+}
 
 function buildProceduralCity() {
   const rnd = mulberry32(20261207);
@@ -819,94 +845,52 @@ function buildProceduralCity() {
   ground.receiveShadow = true;
   procGroup.add(ground);
 
-  // Facade tiles: 3 variants x 2 tints = 6 shared materials. Windows stay
-  // correctly sized on any building because the tile is UV-tiled per box.
-  const facadeMats = [];
-  for (let v = 0; v < 3; v++) {
-    const t = makeFacadeTile(v);
-    facadeMats.push(new THREE.MeshStandardMaterial({
-      map: t.map, emissiveMap: t.emissive, emissive: 0xff9a3c,
-      emissiveIntensity: 0.35, roughness: 0.92 }));
-    facadeMats.push(new THREE.MeshStandardMaterial({
-      map: t.map, emissiveMap: t.emissive, emissive: 0xff9a3c,
-      emissiveIntensity: 0.35, roughness: 0.92, color: 0xcbb59f }));
-  }
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x4a4034, roughness: 1 });
+  // Dark concrete for the fountain / rubble trim (the Meshy buildings
+  // carry their own real textures now — no canvas facades any more).
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x453b30, roughness: 1 });
 
-  // Buildings: blocks between the street grid. Streets at x/z = -450..450
-  // step 100 (w 8) and avenues at 0 (w 12); plaza radius 26 around origin.
-  // Blocks sit every 50 m in the bands between streets, so cover stays dense
-  // across the whole 1 km map (empty lots become rubble instead).
-  const blocks = [];
+  // MESHY CITY (Dell: the whole city is Meshy apartment + house only — no
+  // procedural box buildings). Plots are the same 50 m grid as before, but
+  // instead of a canvas-facade box, each built plot is RESERVED here for a
+  // Meshy GLB clone (placed when the models load — see placeMeshyInstances).
+  // Apartments (12 m) go central + avenue-adjacent, capped at 18; houses
+  // (3.5 m, scaled 1.5x) fill the residential plots, capped at 150. The
+  // rest stay empty lots with rubble — a ruined city has gaps. Performance:
+  // clones share the two loaded geometries (stored once), and Three.js
+  // frustum-culls each instance, so only the buildings in view are drawn.
   const coords = [-475, -425, -375, -325, -275, -225, -175, -125, -75, -25, 25, 75, 125, 175, 225, 275, 325, 375, 425, 475];
+  let aptCount = 0, houseCount = 0;
   for (const bx of coords) {
     for (const bz of coords) {
       if (Math.hypot(bx, bz) < 42) continue; // keep the plaza open
-      blocks.push([bx, bz]);
+      if (Math.hypot(bx, bz - spawnZ) < 20) continue; // keep the spawn approach clear (the car parks there)
+      if (rnd() < 0.30) continue; // empty lot -> rubble only
+      const d = Math.hypot(bx, bz);
+      const nearAvenue = Math.abs(bx) <= 25 || Math.abs(bz) <= 25;
+      if (aptCount < MESHY_APT_MAX && ((d < 200 && rnd() < 0.55) || (nearAvenue && rnd() < 0.45))) {
+        meshyPlots.apartments.push({ x: bx, z: bz, rot: (rnd() < 0.5 ? 0 : Math.PI / 2) + (rnd() - 0.5) * 0.2, h: 12 });
+        aptCount++;
+      } else if (houseCount < MESHY_HOUSE_MAX) {
+        // slight jitter off the grid point so residential streets don't look stamped.
+        // Every house is enterable: plaza-facing door (multiples of 90° only —
+        // the interior walls are axis-aligned boxes, so a random yaw would
+        // not line up with its room).
+        meshyPlots.houses.push({ x: bx + (rnd() - 0.5) * 6, z: bz + (rnd() - 0.5) * 6, rot: plazaRot(bx, bz), h: 5.25, enterable: true });
+        houseCount++;
+      }
     }
   }
-  const buildingBoxes = [];
-  const rooftops = []; // water tanks / AC units / antennas, merged later
-  for (const [bx, bz] of blocks) {
-    if (rnd() < 0.30) continue; // empty lot -> rubble only
-    const w = 14 + rnd() * 12, d = 14 + rnd() * 12;
-    const damaged = rnd() < 0.45;
-    const h = damaged ? 7 + rnd() * 9 : 12 + rnd() * 18;
-    const mat = facadeMats[(rnd() * facadeMats.length) | 0];
-    const bGeo = new THREE.BoxGeometry(w, h, d);
-    tileBoxUVs(bGeo, w, h, d, 8, 3);
-    const b = new THREE.Mesh(bGeo, [mat, mat, roofMat, darkMat, mat, mat]);
-    b.position.set(bx, h / 2, bz);
-    b.castShadow = true; b.receiveShadow = true;
-    procGroup.add(b);
-    buildingBoxes.push({ cx: bx, cz: bz, hx: w / 2, hz: d / 2, h });
-    addBoxObstacle(bx, bz, w / 2, d / 2, h);
-    if (damaged) {
-      // jagged broken top: tilted slab
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.7, 1.2, d * 0.7), darkMat);
-      slab.position.set(bx + (rnd() - 0.5) * 4, h + 0.4, bz + (rnd() - 0.5) * 4);
-      slab.rotation.set((rnd() - 0.5) * 0.5, rnd() * Math.PI, (rnd() - 0.5) * 0.5);
-      slab.castShadow = true;
-      procGroup.add(slab);
-      // sheared top floor: a tilted upper storey, facade-textured
-      const topGeo = new THREE.BoxGeometry(w * 0.75, 3, d * 0.75);
-      tileBoxUVs(topGeo, w * 0.75, 3, d * 0.75, 8, 3);
-      const topFloor = new THREE.Mesh(topGeo, [mat, mat, roofMat, darkMat, mat, mat]);
-      topFloor.position.set(bx + (rnd() - 0.5) * 3, h + 1.2, bz + (rnd() - 0.5) * 3);
-      topFloor.rotation.set((rnd() - 0.5) * 0.35, rnd() * Math.PI, (rnd() - 0.5) * 0.35);
-      topFloor.castShadow = true;
-      procGroup.add(topFloor);
-      // rubble pile at the base
-      addRubble(bx + w / 2 + 2, bz + (rnd() - 0.5) * 6, 3 + rnd() * 2);
-    } else if (h >= 12) {
-      // rooftop clutter (merged into one mesh later)
-      if (rnd() < 0.4) rooftops.push({ type: 'tank', x: bx + (rnd() - 0.5) * (w / 3), z: bz + (rnd() - 0.5) * (d / 3), y: h });
-      if (rnd() < 0.5) rooftops.push({ type: 'ac', x: bx + (rnd() - 0.5) * (w / 2), z: bz + (rnd() - 0.5) * (d / 2), y: h });
-      if (rnd() < 0.3) rooftops.push({ type: 'ant', x: bx + (rnd() - 0.5) * (w / 3), z: bz + (rnd() - 0.5) * (d / 3), y: h });
-    }
-  }
-  // HERO: leaning collapsed building over the plaza ring — a whole storey
-  // sheared off and tilted toward the plaza (the reference's drama).
-  {
-    const lw = 16, lh = 13, ld = 16;
-    const leanMat = facadeMats[1];
-    const leanGeo = new THREE.BoxGeometry(lw, lh, ld);
-    tileBoxUVs(leanGeo, lw, lh, ld, 8, 3);
-    const lean = new THREE.Mesh(leanGeo, [leanMat, leanMat, roofMat, darkMat, leanMat, leanMat]);
-    lean.position.set(34, lh / 2 - 0.3, 20);
-    lean.rotation.z = 0.18; // top leans toward the plaza (-x)
-    lean.rotation.y = 0.12;
-    lean.castShadow = true; lean.receiveShadow = true;
-    procGroup.add(lean);
-    addBoxObstacle(34, 20, lw / 2, ld / 2, lh);
-    const leanSlab = new THREE.Mesh(new THREE.BoxGeometry(lw * 0.7, 1.2, ld * 0.7), darkMat);
-    leanSlab.position.set(32.6, lh + 0.6, 20);
-    leanSlab.rotation.set(0.1, 0.4, 0.35);
-    leanSlab.castShadow = true;
-    procGroup.add(leanSlab);
-    addRubble(23, 25, 3.2); // rubble spilled at its base, against the wall
-  }
+  // The 2 apartments closest to the plaza are enterable too (ground floor
+  // only — upper floors stay solid shell). Their rotation is snapped to a
+  // plaza-facing multiple of 90° like the houses.
+  meshyPlots.apartments
+    .slice().sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))
+    .slice(0, 2).forEach((p) => { p.enterable = true; p.rot = plazaRot(p.x, p.z); });
+  buildInteriors();
+  // Smoke columns sit over the Meshy buildings (same shape the old code
+  // used for procedural buildingBoxes, so the smoke code below is untouched).
+  const buildingBoxes = meshyPlots.apartments.concat(meshyPlots.houses)
+    .map((p) => ({ cx: p.x, cz: p.z, h: p.h }));
   // HERO: burnt-out bus slewed across the central avenue — the street's
   // big landmark (solid, blocks the avenue like the reference's wreck).
   addBurntBus(2, 150, 0.35);
@@ -915,7 +899,7 @@ function buildProceduralCity() {
     const x = (rnd() * 2 - 1) * 470, z = (rnd() * 2 - 1) * 470;
     if (Math.hypot(x, z) < 34) continue;
     if (Math.hypot(x, z - spawnZ) < 14) continue; // keep the spawn clear
-    if (obstacleAt(x, z)) continue;
+    if (obstacleAt(x, z) || inReservedPlot(x, z)) continue;
     addRubble(x, z, 2.5 + rnd() * 3);
   }
   // Wrecked cars (solid) — faded paint colours, incl. a blue one like the
@@ -925,7 +909,7 @@ function buildProceduralCity() {
     const onAvenue = rnd() < 0.5;
     const x = onAvenue ? (rnd() - 0.5) * 8 : (rnd() * 2 - 1) * 470;
     const z = onAvenue ? (rnd() * 2 - 1) * 470 : (rnd() - 0.5) * 8;
-    if (Math.hypot(x, z) < 32 || Math.hypot(x, z - spawnZ) < 14 || obstacleAt(x, z)) continue;
+    if (Math.hypot(x, z) < 32 || Math.hypot(x, z - spawnZ) < 14 || obstacleAt(x, z) || inReservedPlot(x, z)) continue;
     addWreckedCar(x, z, rnd() * Math.PI * 2, carColors[i % carColors.length]);
   }
   // Sandbag barriers (solid) — rings around the plaza + street chokepoints
@@ -988,9 +972,8 @@ function buildProceduralCity() {
     procGroup.add(s);
     smokeSprites.push(s);
   }
-  // Merged detail systems (one draw call each): rooftops, street lamps,
-  // concrete barriers, road markings, puddles, scattered debris.
-  buildRooftops(rooftops);
+  // Merged detail systems (one draw call each): street lamps, concrete
+  // barriers, road markings, puddles, scattered debris.
   buildStreetLamps();
   buildBarriers();
   buildRoadMarkings();
@@ -1186,32 +1169,6 @@ function makeSmokeTexture() {
 }
 
 // ---------- Merged detail systems (one draw call each) ----------
-
-function buildRooftops(list) {
-  // Water tanks, AC units, antennas on intact rooftops — one merged mesh.
-  const geos = [];
-  for (const r of list) {
-    if (r.type === 'tank') {
-      geos.push(xformGeo(new THREE.CylinderGeometry(0.9, 0.9, 1.7, 10),
-        r.x, r.y + 0.85, r.z, 0, 0, 0));
-      geos.push(xformGeo(new THREE.CylinderGeometry(0.95, 0.95, 0.25, 10),
-        r.x, r.y + 1.8, r.z, 0, 0, 0));
-    } else if (r.type === 'ac') {
-      geos.push(xformGeo(new THREE.BoxGeometry(1.4, 0.7, 1.0),
-        r.x, r.y + 0.35, r.z, (Math.random() * 2) | 0 ? Math.PI / 2 : 0, 0, 0));
-    } else if (r.type === 'ant') {
-      geos.push(xformGeo(new THREE.CylinderGeometry(0.05, 0.08, 4.5, 6),
-        r.x, r.y + 2.2, r.z, 0, 0, 0));
-      geos.push(xformGeo(new THREE.BoxGeometry(1.2, 0.05, 0.05),
-        r.x, r.y + 3.6, r.z, 0, 0, 0));
-    }
-  }
-  if (!geos.length) return;
-  const mesh = new THREE.Mesh(mergeGeometries(geos),
-    new THREE.MeshStandardMaterial({ color: 0x3a332b, roughness: 0.9, metalness: 0.3 }));
-  mesh.castShadow = true;
-  procGroup.add(mesh);
-}
 
 function buildStreetLamps() {
   // Lamp poles along both avenues (merged poles + merged lit heads).
@@ -1506,31 +1463,137 @@ function tryLoadMeshyEnv() {
 }
 
 // ============================================================================
-// SOLDIER — ./soldier.glb (single static mesh, 1.90 m, no skeleton, no anims).
-// Model forward is +X (verified by render: camera at +X sees his front).
-// The mesh is centred at its origin, feet at y=-0.95, so it is offset +0.95
-// inside the wrapper; the wrapper sits on the ground and rotates to face
-// the movement heading: rotation.y = heading - PI/2 maps local +X to heading.
+// SOLDIER — ./soldier-rigged.glb (Phase 2: Meshy-rigged, 28 joints, 9 clips).
+// Model forward is +Z (verified by render: camera at +Z sees his front, and
+// the rig input was rotated -90 deg about Y so the face points +Z), so the
+// wrapper rotates with NO offset: rotation.y = heading maps local +Z to the
+// movement heading. Feet at y=0 in the GLB (bbox minY 0), so NO +0.95 offset
+// inside the wrapper — the wrapper sits on the ground, mesh at y=0.
+// NOSE FIX (Dell: "hidung Pinocchio" in Walking + Jump, Meshy viewer):
+// Meshy's auto-rig misplaced the RightHandMiddle4 finger joint (0.47 m long,
+// ending at the chin), so proximity skinning put the whole chin/lower face
+// (y 1.55-1.67) on mixamorig:RightHand — the hand swings in every clip and
+// drags the chin down/up into a beak (LBS: chin y 1.63 -> 0.90 in Walking).
+// fix-skinning.js reassigned the chin slab to Head + decontaminated the
+// hands; verified by LBS (chin now tracks the head in every clip) and by
+// renders (fixed-walk-head*.png: normal face, no spike). The GLB in the
+// game is the FIXED + texture-optimized version (soldier-rigged-opt.glb).
 // ============================================================================
 let soldier = null;         // wrapper group (positioned on the ground)
-let soldierMesh = null;     // the GLB mesh, offset so feet are at wrapper origin
+let soldierMesh = null;     // the rigged GLB scene (skinned mesh + skeleton)
 let muzzleAnchor = null;    // Object3D at the rifle muzzle (for tracers)
-const MODEL_FWD_OFFSET = -Math.PI / 2;
+const MODEL_FWD_OFFSET = 0; // rigged model faces +Z — no rotation offset
 
-// PALE FIX — Dell: the soldier looks washed-out white in-game. Root cause
-// found by inspection: Meshy's metallicRoughness map has metalness (blue
-// channel) at 254/255 — the whole soldier, camo fabric included, renders
-// as METAL (metalness ~1), so it has almost no diffuse and mirrors the
-// bright sun (5.0) + hero light as a pale chrome wash. The GLB itself is
-// fine (the title-bg render shows dark camo). Fix, soldier-only, at load:
-// force metalness 0 (cloth, not chrome) and scale the base color down so
-// the camo lands back in a readable range under the bright daylight rig.
-// Scene lighting (sun/sky/exposure) is untouched and the GLB is unchanged.
-const SOLDIER_COLOR_DARKEN = 0.3;
+// --- rigged animation state (declared up front, same rule as loading flags) ---
+let soldierMixer = null;    // THREE.AnimationMixer for the rigged soldier
+let soldierClips = {};      // name -> THREE.AnimationClip (9 clips from the GLB)
+let soldierActions = {};    // state name -> THREE.AnimationAction
+let soldierAnimState = 'bind'; // current anim state (see updateSoldierAnim)
+let soldierJumpScale = 1;   // Regular_Jump timeScale: clip length / physics air time
+let soldierReloadScale = 1; // Standing_Reload timeScale: clip length / CFG.reloadTime
+
+// Strip a Hips track from a clip BEFORE creating its action, so the game
+// (S.pos / jump physics) — not the clip — controls that motion:
+//  * Regular_Jump 'translation': the clip lifts the hips ~1 m (root motion);
+//    game gravity drives the arc instead, so the body never double-jumps.
+//  * Rifle_Aim_Turn_Right 'translation' + 'rotation': the clip TURNS the
+//    body ~90 deg right (hips yaw -0.91..-0.30, hips x -0.62..-0.05); the
+//    soldier must aim FORWARD where the camera looks, so the hips stay put
+//    and only spine/arms/head do the aim. All other clips are in-place
+//    (hips stay within ~0.1 m), so their small bobs are kept as-is.
+function stripHipsTrack(clip, path) {
+  if (!clip) return;
+  const i = clip.tracks.findIndex((t) => t.name === 'mixamorig:Hips.' + path);
+  if (i >= 0) clip.tracks.splice(i, 1);
+}
+
+// Animation state machine — ONE active action at a time, crossfaded 0.15 s.
+// 'bind' = no clip, the rifle-ready bind pose (the generic Idle clip bows
+// the head and turns the body, so it is NOT used). States: bind (idle),
+// walk (Walk_Forward_While_Shooting — tactical aim-walk, also moving+shoot),
+// run (Running), crouch (Crouch_Walk_Left_with_Gun), prone (Prone_Reload
+// FROZEN at CFG.proneFrame — lying flat, rifle forward, can shoot), jump
+// (Regular_Jump, one-shot, time-scaled to the physics arc), aim
+// (Rifle_Aim_Turn_Right, stationary scoped/firing), reload
+// (Standing_Reload, one-shot, time-scaled to CFG.reloadTime).
+function setSoldierAnim(state) {
+  if (!soldierMixer || soldierAnimState === state) return;
+  const prev = soldierActions[soldierAnimState];
+  const next = soldierActions[state] || null;
+  if (prev && prev !== next) prev.fadeOut(0.15);
+  if (next) {
+    next.reset();
+    if (state === 'prone') { next.time = CFG.proneFrame; next.paused = true; }
+    else next.paused = false;
+    if (state === 'jump') next.timeScale = soldierJumpScale;
+    if (state === 'reload') next.timeScale = soldierReloadScale;
+    next.setEffectiveWeight(1).fadeIn(0.15).play();
+  }
+  soldierAnimState = state;
+}
+// Pick the clip for the current game state (priority: prone > jump > reload
+// > crouch > moving+shoot > aim > run > walk > bind-idle). Called every
+// frame from updatePlayer — the SAME state drives PC and mobile.
+function updateSoldierAnim() {
+  if (!soldierMixer) return;
+  if (S.onCar) { setSoldierAnim('bind'); return; }
+  let st;
+  if (S.prone) st = 'prone';
+  else if (S.jumping) st = 'jump';
+  else if (S.reloading) st = 'reload';
+  else if (S.crouched) st = 'crouch';
+  else if (S.moving && (S.firing || S.scoped)) st = 'walk'; // aim-walk clip
+  else if (S.scoped || S.firing) st = 'aim';
+  else if (S.running && S.moving) st = 'run';
+  else if (S.moving) st = 'walk';
+  else st = 'bind';
+  setSoldierAnim(st);
+}
+// --- stance controls (PC keys + mobile buttons call THE SAME functions) ---
+function updateStanceUI() {
+  const bc = $('btn-crouch'), bp = $('btn-prone');
+  if (bc) bc.classList.toggle('active', S.crouched);
+  if (bp) bp.classList.toggle('active', S.prone);
+}
+function toggleCrouch() { // C (PC) / CROUCH button (mobile) — jongkok, toggle
+  if (!started || paused || gameOver || S.onCar) return;
+  S.crouched = !S.crouched;
+  if (S.crouched) S.prone = false; // crouch and prone are mutually exclusive
+  updateStanceUI();
+}
+function toggleProne() { // X (PC) / PRONE button (mobile) — tiarap, toggle
+  if (!started || paused || gameOver || S.onCar) return;
+  S.prone = !S.prone;
+  if (S.prone) S.crouched = false;
+  updateStanceUI();
+}
+function tryJump() { // Space (PC) / JUMP button (mobile) — loncat, vertical
+  if (!started || paused || gameOver || S.onCar || S.jumping || S.prone) return;
+  if (S.crouched) { S.crouched = false; updateStanceUI(); } // stand up to jump
+  S.jumping = true; S.vy = CFG.jumpVel; S.yOffset = 0;
+}
+
+// PALE FIX (v2) — Dell: the soldier STILL looks pale like a dead person
+// (2026-12-07, pitch screenshot). The v1 fix (metalness 0 + neutral color
+// x0.3) killed the chrome wash and the camo reads, but the FACE renders
+// grey: measured face (122,113,104), R-G gap only 10 — the texture's own
+// skin is warm (193,164,143, R-G 29). Root cause, proven by rendering 10
+// material variants under the EXACT game lighting (sun 5.0, hemi 2.4 blue
+// sky, heroLight 14, exposure 2.1 ACES): the blue hemisphere + strong
+// white lights wash the warm skin to grey, and raising the NEUTRAL color
+// multiplier only blows the highlights whiter (face 144 -> 185, still
+// grey). Roughness 0.5 -> 1.0 alone changes nothing (specular is not the
+// culprit). What restores life is a WARM per-channel tint (red boosted,
+// blue cut) so the skin's warmth survives the cool daylight: face becomes
+// (163,138,120), R-G 25, R-B 43 — a healthy tan — while the camo stays
+// dark warm olive (84,71,58) and readable. Soldier-only, at load; scene
+// lighting (sun/sky/exposure) is untouched and the GLB is unchanged.
+const SOLDIER_COLOR_TINT = { r: 0.45, g: 0.27, b: 0.18 };
+const SOLDIER_ROUGHNESS = 0.95; // cloth/skin are matte, not glossy
 
 function loadSoldier() {
   const loader = new GLTFLoader();
-  loader.load('./soldier.glb',
+  loader.load('./soldier-rigged.glb',
     (gltf) => {
       soldierMesh = gltf.scene;
       soldierMesh.traverse((o) => {
@@ -1540,20 +1603,44 @@ function loadSoldier() {
           for (const m of mats) {
             if (!m) continue;
             m.envMapIntensity = 0.25; // no env map today; defensive if one is added
-            if (m.color) m.color.multiplyScalar(SOLDIER_COLOR_DARKEN);
+            if (m.color) m.color.setRGB(SOLDIER_COLOR_TINT.r, SOLDIER_COLOR_TINT.g, SOLDIER_COLOR_TINT.b);
             if ('metalness' in m) m.metalness = 0; // cloth, not chrome (see above)
+            if ('roughness' in m) m.roughness = SOLDIER_ROUGHNESS; // matte cloth/skin
             m.needsUpdate = true;
           }
         }
       });
       soldier = new THREE.Group();
-      soldierMesh.position.y = 0.95; // feet (bbox minY -0.95) onto the wrapper origin
-      soldier.add(soldierMesh);
+      soldier.add(soldierMesh); // rigged GLB: feet at y=0, no offset needed
       muzzleAnchor = new THREE.Object3D();
-      muzzleAnchor.position.set(0.58, 0.43, 0); // barrel tip, model-local coords
-      soldierMesh.add(muzzleAnchor);
+      // barrel tip, wrapper-local: forward +Z at chest height (the rigged
+      // model faces +Z; the old (0.58,0.43,0) was for the +X-facing model).
+      muzzleAnchor.position.set(0, 1.38, 0.58);
+      soldier.add(muzzleAnchor);
       soldier.position.copy(S.pos);
       scene.add(soldier);
+      // --- AnimationMixer: 9 Meshy clips -> 7 game states (see setSoldierAnim).
+      // Strip root motion FIRST (before clipAction), then build the actions.
+      soldierMixer = new THREE.AnimationMixer(soldierMesh);
+      for (const c of gltf.animations) soldierClips[c.name] = c;
+      stripHipsTrack(soldierClips['Regular_Jump'], 'translation');
+      stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'translation');
+      stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'rotation');
+      const mk = (name) => soldierMixer.clipAction(soldierClips[name]);
+      soldierActions.walk = mk('Walk_Forward_While_Shooting');
+      soldierActions.run = mk('Running');
+      soldierActions.crouch = mk('Crouch_Walk_Left_with_Gun_inplace');
+      soldierActions.prone = mk('Prone_Reload');
+      soldierActions.jump = mk('Regular_Jump');
+      soldierActions.aim = mk('Rifle_Aim_Turn_Right');
+      soldierActions.reload = mk('Standing_Reload');
+      for (const k of ['walk', 'run', 'crouch', 'aim']) soldierActions[k].setLoop(THREE.LoopRepeat);
+      for (const k of ['jump', 'reload', 'prone']) { soldierActions[k].setLoop(THREE.LoopOnce); soldierActions[k].clampWhenFinished = true; }
+      // time-scales so one-shot clips match game timing (set on each play):
+      // jump clip 1.87 s vs physics air time 2*jumpVel/gravity; reload clip
+      // 3.30 s vs CFG.reloadTime.
+      soldierJumpScale = soldierClips['Regular_Jump'].duration / (2 * CFG.jumpVel / CFG.gravity);
+      soldierReloadScale = soldierClips['Standing_Reload'].duration / CFG.reloadTime;
       soldierLoaded = true;
       setLoadProgress();
     },
@@ -1565,22 +1652,193 @@ function loadSoldier() {
     },
     (err) => { soldierError = err; setLoadProgress(); });
 }
+// ============================================================================
+// MESHY BUILDINGS — ./apartment.glb (12 m) + ./house.glb (3.5 m, scaled 1.5x).
+// Each loaded template is CLONED onto the reserved plots (geometry shared,
+// stored once; Three.js frustum-culls each instance). Every placed instance
+// gets a solid box obstacle from its own Box3, so the soldier and enemies
+// slide around it like any other building. Materials get the same
+// metalness-0 fix as the soldier (Meshy's metallicRoughness map makes
+// everything chrome under the bright sun). If a building file fails to load,
+// its plots stay empty lots — the game never blocks on a Meshy file.
+// ============================================================================
+function fixMeshyBuildingMaterials(obj) {
+  obj.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true; o.receiveShadow = true;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (!m) continue;
+        m.envMapIntensity = 0.25;
+        if ('metalness' in m) m.metalness = 0; // concrete/rubble, not chrome
+        m.needsUpdate = true;
+      }
+    }
+  });
+}
+function placeMeshyInstances(template, plots, scale) {
+  for (const p of plots) {
+    const inst = template.clone();
+    inst.scale.setScalar(scale);
+    inst.position.set(p.x, 0, p.z);
+    inst.rotation.y = p.rot;
+    procGroup.add(inst);
+    if (p.enterable) continue; // interior walls (buildInteriors) are the
+    // collision for enterable buildings — a full-footprint box here would
+    // seal the doorway and the player could never walk in.
+    // solid footprint from the placed instance (rotation-aware)
+    const box = new THREE.Box3().setFromObject(inst, true);
+    const size = box.getSize(new THREE.Vector3());
+    const c = box.getCenter(new THREE.Vector3());
+    addBoxObstacle(c.x, c.z, size.x / 2, size.z / 2, size.y);
+  }
+}
+function loadMeshyBuildings() {
+  const loader = new GLTFLoader();
+  loader.load('./apartment.glb', (gltf) => {
+    apartmentTemplate = gltf.scene;
+    fixMeshyBuildingMaterials(apartmentTemplate);
+    if (envMode !== 'meshy') placeMeshyInstances(apartmentTemplate, meshyPlots.apartments, 1);
+    apartmentLoaded = true; setLoadProgress();
+  }, undefined, (err) => { apartmentError = err; setLoadProgress(); });
+  loader.load('./house.glb', (gltf) => {
+    houseTemplate = gltf.scene;
+    fixMeshyBuildingMaterials(houseTemplate);
+    if (envMode !== 'meshy') placeMeshyInstances(houseTemplate, meshyPlots.houses, CFG.houseScale);
+    houseLoaded = true; setLoadProgress();
+  }, undefined, (err) => { houseError = err; setLoadProgress(); });
+}
+
+// ============================================================================
+// CAR — Meshy weathered-teal vintage pickup (./car.glb), drivable GTA-style.
+// Proven pattern from FISHING SURVIVAL: the model is 1.9 m long, centred at
+// its origin, cab at local -X / bed at +X, so CAR_SCALE 2.3 makes a ~4.4 m
+// pickup and rotation.y = heading + PI/2 points the cab forward. Flat city
+// ground (y=0), so the group sits at 0.5 * CAR_SCALE and no terrain tilt.
+// E key / CAR button to board, W/S throttle/reverse, A/D steer — the SAME
+// merged keyboard + joystick axes as on-foot movement (one code path).
+// Parked at (0, 360) on the avenue, right in front of the spawn, so Dell
+// finds it immediately. Solid when parked (circle obstacle); the obstacle
+// is removed while driving and the car collides via carCanGo instead.
+// ============================================================================
+const CAR_SCALE = 2.3;
+const car = { x: 0, z: 360, heading: 0, speed: 0, turn: 0 };
+const CAR_PARK = { x: 0, z: 360, heading: 0 };
+let carObstacle = null;
+function addCarObstacle() {
+  if (carObstacle) return;
+  carObstacle = { kind: 'circle', x: car.x, z: car.z, r: 2.4 + PLAYER_R };
+  obstacles.push(carObstacle);
+}
+function removeCarObstacle() {
+  if (!carObstacle) return;
+  const i = obstacles.indexOf(carObstacle);
+  if (i >= 0) obstacles.splice(i, 1);
+  carObstacle = null;
+}
+function carUpdateTransform() {
+  if (!carGroup) return;
+  carGroup.position.set(car.x, 0.5 * CAR_SCALE, car.z);
+  carGroup.rotation.order = 'YXZ';
+  carGroup.rotation.y = car.heading + Math.PI / 2;
+  carGroup.rotation.z = -car.turn * 0.04; // subtle body lean into turns
+}
+function loadCar() {
+  const loader = new GLTFLoader();
+  loader.load('./car.glb', (gltf) => {
+    const c = gltf.scene;
+    const box = new THREE.Box3().setFromObject(c);
+    const center = box.getCenter(new THREE.Vector3());
+    c.position.sub(center);
+    c.scale.setScalar(CAR_SCALE);
+    c.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    carGroup = new THREE.Group();
+    carGroup.add(c);
+    carUpdateTransform();
+    scene.add(carGroup);
+    carGLB = c;
+    addCarObstacle();
+    carLoaded = true; setLoadProgress();
+  }, undefined, (err) => { carError = err; setLoadProgress(); });
+}
+function nearCar() { return Math.hypot(S.pos.x - car.x, S.pos.z - car.z) < 4.5; }
+function boardCar() {
+  if (S.onCar || !started || paused || gameOver) return;
+  if (!carGLB) { showToast('The car is still loading, wait a moment…'); return; }
+  if (!nearCar()) return;
+  S.onCar = true;
+  car.speed = 0; car.turn = 0;
+  setScoped(false); S.firing = false;
+  removeCarObstacle();
+  if (soldier) soldier.visible = false; // the soldier is inside the cab
+  S.pos.set(car.x, 0, car.z);
+  S.heading = car.heading;
+  showToast('Driving! W throttle · S brake/reverse · A/D steer — E to get out');
+}
+function disembarkCar() {
+  if (!S.onCar) return;
+  S.onCar = false;
+  car.speed = 0; car.turn = 0;
+  // step off to the right of the car, 3.6 m out — clear of the 3.05 m
+  // parked-car obstacle (stepping off inside it got the player stuck)
+  const rx = Math.cos(car.heading), rz = -Math.sin(car.heading);
+  S.pos.set(car.x + rx * 3.6, 0, car.z + rz * 3.6);
+  S.heading = car.heading;
+  if (soldier) { soldier.visible = true; soldier.position.copy(S.pos); }
+  addCarObstacle();
+  showToast('Out of the car.');
+}
+function resetCarToPark() {
+  if (S.onCar) { S.onCar = false; if (soldier) soldier.visible = true; }
+  removeCarObstacle();
+  car.x = CAR_PARK.x; car.z = CAR_PARK.z; car.heading = CAR_PARK.heading;
+  car.speed = 0; car.turn = 0;
+  carUpdateTransform();
+  addCarObstacle();
+}
+function carCanGo(nx, nz) {
+  // the car as a circle (r 2.3 m): centre + 4 edge points must all be clear
+  if (!inBounds(nx, nz, WORLD.half)) return false;
+  const pts = [[0, 0], [2.3, 0], [-2.3, 0], [0, 2.3], [0, -2.3]];
+  for (const [dx, dz] of pts) if (blockedAt(nx + dx, nz + dz)) return false;
+  return true;
+}
+
+// START waits for the soldier AND the Meshy assets — but a missing Meshy
+// file never blocks the game: a building/car error counts as done (its plots
+// stay empty / the car simply isn't there), only the soldier is required.
+function assetsDone() {
+  return soldierLoaded
+    && (apartmentLoaded || apartmentError)
+    && (houseLoaded || houseError)
+    && (carLoaded || carError);
+}
 function setLoadProgress() {
-  const frac = soldierLoaded ? 1 : loadFrac;
+  const frac = assetsDone() ? 1 : Math.max(loadFrac,
+    (soldierLoaded ? 0.5 : 0) + (apartmentLoaded ? 0.2 : 0)
+    + (houseLoaded ? 0.15 : 0) + (carLoaded ? 0.15 : 0));
   loadBarEl.style.width = Math.round(frac * 100) + '%';
   if (soldierError) {
     loadTextEl.textContent = 'Could not load soldier.glb — check the file is in the game folder.';
-  } else if (soldierLoaded) {
-    loadTextEl.textContent = 'Ready. Soldier loaded' + (envMode === 'meshy' ? ' · Meshy battlefield ready.' : ' · Procedural city ready.');
+  } else if (assetsDone()) {
+    const n = meshyPlots.apartments.length + meshyPlots.houses.length;
+    loadTextEl.textContent = 'Ready. Soldier loaded · ' + n + ' Meshy buildings · car ready'
+      + (envMode === 'meshy' ? ' · Meshy battlefield ready.' : ' · Procedural city ready.');
     btnStartEl.disabled = false;
     btnStartEl.textContent = 'START MISSION';
     loadDone = true;
-  } else {
+  } else if (!soldierLoaded) {
     loadTextEl.textContent = 'Loading soldier… ' + Math.round(frac * 100) + '%';
+  } else if (!apartmentLoaded && !houseLoaded) {
+    loadTextEl.textContent = 'Loading Meshy buildings… ' + Math.round(frac * 100) + '%';
+  } else {
+    loadTextEl.textContent = 'Loading car… ' + Math.round(frac * 100) + '%';
   }
 }
 
 loadSoldier();
+loadMeshyBuildings();
+loadCar();
 tryLoadMeshyEnv();
 setLoadProgress();
 
@@ -1641,9 +1899,10 @@ function spawnEnemy() {
   if (S.spawned >= CFG.enemyTotal) return null;
   // pick a spawn point at least 25 m from the player and not inside an
   // obstacle (corner points can sit inside a building — a stuck enemy
-  // could never be killed, so the mission would be unwinnable)
-  const cands = enemySpawns.filter(([x, z]) => Math.hypot(x - S.pos.x, z - S.pos.z) > 25 && !obstacleAt(x, z));
-  const list = cands.length ? cands : enemySpawns.filter(([x, z]) => !obstacleAt(x, z));
+  // could never be killed, so the mission would be unwinnable) and not
+  // inside an enterable room (an enemy spawning in the player's house)
+  const cands = enemySpawns.filter(([x, z]) => Math.hypot(x - S.pos.x, z - S.pos.z) > 25 && !obstacleAt(x, z) && !interiorAt(x, z));
+  const list = cands.length ? cands : enemySpawns.filter(([x, z]) => !obstacleAt(x, z) && !interiorAt(x, z));
   const [sx, sz] = list[(Math.random() * list.length) | 0] || enemySpawns[0];
   const parts = makeEnemy();
   parts.group.position.set(sx, 0, sz);
@@ -1836,6 +2095,7 @@ muzzleRaycaster.camera = camera; // Sprite.raycast reads raycaster.camera —
 // setFromCamera; the muzzle ray is set with .set(), so assign it here.)
 function fire() {
   if (!started || paused || gameOver) return;
+  if (S.onCar) return; // no shooting from the car — get out to fight
   if (S.reloading) return;
   if (S.ammo <= 0) { startReload(); return; }
   const now = S.elapsed;
@@ -1975,12 +2235,34 @@ function updatePlayer(dt) {
   const mlen = Math.hypot(mx, mz);
   if (mlen > 1) { mx /= mlen; mz /= mlen; }
 
-  const speed = (S.running ? CFG.runSpeed : CFG.walkSpeed) * dt;
+  // stance speeds: crouch / prone crawl slower than walk/run
+  const baseSpeed = S.prone ? CFG.proneSpeed : S.crouched ? CFG.crouchSpeed
+    : (S.running ? CFG.runSpeed : CFG.walkSpeed);
+  const speed = baseSpeed * dt;
   const ox = S.pos.x, oz = S.pos.z;
   const half = WORLD.half;
   const nx = S.pos.x + mx * speed, nz = S.pos.z + mz * speed;
   const canGo = (x, z) => inBounds(x, z, half) && !blockedAt(x, z);
-  if (mlen > 0.01) {
+  if (S.onCar) {
+    // --- driving the car (GTA-style, FISHING SURVIVAL pattern): W = throttle,
+    // S = brake/reverse, A/D = steer. ix/iz are the SAME merged keyboard +
+    // joystick axes as on foot — one code path for PC + mobile.
+    car.turn = ix;
+    const spd = Math.abs(car.speed) / CFG.carMaxSpeed;
+    car.heading -= ix * CFG.carTurnRate * (0.35 + 0.65 * spd) * dt;
+    const targetSpeed = iz > 0 ? CFG.carMaxSpeed : iz < 0 ? -CFG.carReverseSpeed : 0;
+    car.speed += (targetSpeed - car.speed) * Math.min(1, dt * 1.5);
+    const cnx = car.x + Math.sin(car.heading) * car.speed * dt;
+    const cnz = car.z + Math.cos(car.heading) * car.speed * dt;
+    if (carCanGo(cnx, cnz)) { car.x = cnx; car.z = cnz; }
+    else car.speed *= 0.5; // bumped into a building
+    carUpdateTransform();
+    S.pos.set(car.x, 0, car.z);
+    S.heading = car.heading;
+    S.moving = Math.abs(car.speed) > 0.5;
+    S.firing = false; // no shooting from the car
+    S.jumping = false; S.yOffset = 0; S.vy = 0; // jump state resets in the car
+  } else if (mlen > 0.01) {
     if (canGo(nx, nz)) { S.pos.x = nx; S.pos.z = nz; }
     else {
       const s = trySlide(S.pos.x, S.pos.z, mx, mz, speed, half);
@@ -2000,11 +2282,21 @@ function updatePlayer(dt) {
     const aimHeading = S.camYaw + Math.PI;
     S.heading += shortestAngle(S.heading, aimHeading) * Math.min(1, dt * 12);
   }
-  // walk bob + lean (procedural — the soldier GLB has no skeleton/anims)
-  if (S.moving) S.stepPhase += dt * (S.running ? 11 : 8);
-  const bob = S.moving ? Math.abs(Math.sin(S.stepPhase)) * 0.05 : 0;
-  if (soldier) {
-    soldier.position.set(S.pos.x, groundY(S.pos.x, S.pos.z) + bob, S.pos.z);
+  // --- jump physics (Space): vertical velocity + gravity, land on ground.
+  // The Regular_Jump clip's hips translation was stripped (see loadSoldier),
+  // so the clip only moves the limbs — THIS is the jump arc.
+  if (S.jumping) {
+    S.vy -= CFG.gravity * dt;
+    S.yOffset += S.vy * dt;
+    if (S.yOffset <= 0) { S.yOffset = 0; S.vy = 0; S.jumping = false; }
+  }
+  // animation state (rigged soldier: AnimationMixer REPLACES the old
+  // procedural walk bob — the soldier GLB now has a skeleton + clips)
+  updateSoldierAnim();
+  // indoors = standing inside an enterable room (drives the close camera)
+  S.indoors = !S.onCar && !!interiorAt(S.pos.x, S.pos.z);
+  if (soldier && !S.onCar) {
+    soldier.position.set(S.pos.x, groundY(S.pos.x, S.pos.z) + S.yOffset, S.pos.z);
     soldier.rotation.y = S.heading + MODEL_FWD_OFFSET;
   }
   heroLight.position.set(S.pos.x, 2.5, S.pos.z);
@@ -2025,6 +2317,8 @@ function updatePlayer(dt) {
   }
   crosshairEl.classList.toggle('scoped', S.scoped);
   scopeOverlayEl.style.opacity = S.scoped ? '1' : '0';
+  // CAR button: full when the car can be boarded (or while driving), dim otherwise
+  if (btnCarEl) btnCarEl.style.opacity = (S.onCar || nearCar()) ? '1' : '0.3';
   updateScopeUI();
 }
 
@@ -2033,11 +2327,47 @@ function updatePlayer(dt) {
 // here, so the crosshair sits in open space ahead — not on the soldier.
 function aimPoint(out) {
   const fx = -Math.sin(S.camYaw), fz = -Math.cos(S.camYaw);
-  const aimY = 1.6 + Math.tan(S.camPitch) * S.camDist;
+  // chest height follows the stance: standing 1.6 m, crouched 1.2 m,
+  // prone 0.5 m (the soldier lies flat — the crosshair must drop with him).
+  const aimH = S.prone ? 0.5 : S.crouched ? 1.2 : 1.6;
+  const aimY = aimH + Math.tan(S.camPitch) * S.camDist;
   return out.set(S.pos.x + fx * CFG.aimFwd, aimY, S.pos.z + fz * CFG.aimFwd);
 }
 
 function updateCamera(dt) {
+  if (S.indoors) {
+    // INDOORS — close over-shoulder camera inside the room. The standard
+    // path would break here: its 10 m aim point sits outside through the
+    // wall (the dodge would lift the camera into the roof) and the 5.5 m
+    // camera would sit outside the building. So: no dodge/lift, camera
+    // pulled in to 2.6 m max AND clamped to stay inside the room (the wall
+    // behind the player limits how far back it can go), eye-level height,
+    // and the look target is a near point 3 m ahead so the crosshair stays
+    // usable indoors.
+    const room = interiorAt(S.pos.x, S.pos.z) || { cx: S.pos.x, cz: S.pos.z, hx: 5, hz: 5 };
+    const dx = Math.sin(S.camYaw), dz = Math.cos(S.camYaw);
+    let tMax = 99;
+    if (dx > 1e-6) tMax = Math.min(tMax, (room.cx + room.hx - S.pos.x) / dx);
+    else if (dx < -1e-6) tMax = Math.min(tMax, (room.cx - room.hx - S.pos.x) / dx);
+    if (dz > 1e-6) tMax = Math.min(tMax, (room.cz + room.hz - S.pos.z) / dz);
+    else if (dz < -1e-6) tMax = Math.min(tMax, (room.cz - room.hz - S.pos.z) / dz);
+    const wantDist = Math.max(1.2, Math.min(2.6, tMax - 0.4));
+    S.camDist += (wantDist - S.camDist) * Math.min(1, dt * 6);
+    S.camDodge += (0 - S.camDodge) * Math.min(1, dt * 4);
+    S.camLift += (0 - S.camLift) * Math.min(1, dt * 4);
+    const camPos = new THREE.Vector3(
+      S.pos.x + dx * S.camDist, 2.0, S.pos.z + dz * S.camDist);
+    if (S.camKick) {
+      camPos.y += S.camKick;
+      S.camKick *= Math.pow(0.001, dt);
+      if (S.camKick < 0.0005) S.camKick = 0;
+    }
+    const look = new THREE.Vector3(S.pos.x - dx * 3, 1.4, S.pos.z - dz * 3);
+    camTarget.lerp(look, 1 - Math.pow(0.001, dt));
+    camera.position.lerp(camPos, 1 - Math.pow(0.001, dt));
+    camera.lookAt(camTarget);
+    return;
+  }
   // AIM POINT — the camera looks at a point CFG.aimFwd metres ahead of the
   // soldier at chest height, NOT at the soldier himself. (Dell: the camera
   // used to focus on the firing point, so the crosshair sat on the soldier
@@ -2142,8 +2472,12 @@ function resetGame() {
   S.health = CFG.playerHP; S.ammo = CFG.magSize; S.reloading = false;
   S.pos.set(0, 0, WORLD.half * 0.8);
   S.heading = 0; S.camYaw = 0; S.camPitch = 0;
+  resetCarToPark(); // the pickup returns to its park spot on PLAY AGAIN
   S.elapsed = 0; S.lastShotAt = -99; S.lastDamageAt = -99;
   S.firing = false; S.scoped = false; S.scopeZoom = 'close'; S.shotsFired = 0; S.shotsHit = 0;
+  S.crouched = false; S.prone = false; S.jumping = false; S.vy = 0; S.yOffset = 0;
+  if (soldierMixer) { soldierAnimState = 'bind'; for (const a of Object.values(soldierActions)) a.stop(); }
+  updateStanceUI();
   gameOver = false; won = false;
   reloadTipEl.style.display = 'none';
   endScreenEl.classList.add('hidden');
@@ -2153,7 +2487,7 @@ function resetGame() {
   spawnEnemy(); spawnEnemy();
 }
 function startGame() {
-  if (!soldierLoaded || started) return;
+  if (!assetsDone() || started) return;
   initAudio();
   if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
   started = true;
@@ -2255,6 +2589,10 @@ window.addEventListener('keydown', (e) => {
   if (k === 'v') cycleScopeZoom(); // scope zoom 2x <-> 6x (scopes in at 2x if not scoped)
   if (k === 'm') setMuted(!muted);
   if (k === 'p') togglePause();
+  if (k === 'e') { if (S.onCar) disembarkCar(); else boardCar(); }
+  if (k === 'c') toggleCrouch(); // jongkok (toggle) — same as CROUCH button
+  if (k === 'x') toggleProne();  // tiarap (toggle) — same as PRONE button
+  if (k === ' ') tryJump();      // loncat — same as JUMP button
 });
 window.addEventListener('keyup', (e) => { S.keys[e.key.toLowerCase()] = false; });
 
@@ -2317,7 +2655,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (pointerLocked) {
     const s = (S.scoped ? scopeSens() : 0.0022);
     S.camYaw -= e.movementX * s;
-    S.camPitch = Math.max(-0.45, Math.min(0.55, S.camPitch - e.movementY * s));
+    S.camPitch = Math.max(-0.45, Math.min(1.35, S.camPitch - e.movementY * s));
     return;
   }
   if (!potentialFire || !started) return;
@@ -2327,7 +2665,7 @@ canvas.addEventListener('pointermove', (e) => {
     S.firing = false;
     const s = (S.scoped ? scopeSens() : 0.0022);
     S.camYaw -= dx * s;
-    S.camPitch = Math.max(-0.45, Math.min(0.55, S.camPitch - dy * s));
+    S.camPitch = Math.max(-0.45, Math.min(1.35, S.camPitch - dy * s));
     downX = e.clientX; downY = e.clientY;
   }
 });
@@ -2394,6 +2732,12 @@ $('btn-scope').addEventListener('pointerdown', (e) => { e.preventDefault(); togg
 $('btn-zoom').addEventListener('pointerdown', (e) => { e.preventDefault(); cycleScopeZoom(); });
 bindHold($('btn-run'), () => { S.runTouch = true; }, () => { S.runTouch = false; });
 $('btn-reload').addEventListener('click', () => startReload());
+$('btn-car').addEventListener('click', () => { if (S.onCar) disembarkCar(); else boardCar(); });
+// Phase 2 stance buttons — tap-to-toggle / tap-to-jump, calling the SAME
+// toggleCrouch / toggleProne / tryJump the PC keys use (one code path).
+$('btn-jump').addEventListener('pointerdown', (e) => { e.preventDefault(); tryJump(); });
+$('btn-crouch').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleCrouch(); });
+$('btn-prone').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleProne(); });
 btnMuteEl.addEventListener('click', () => setMuted(!muted));
 btnPauseEl.addEventListener('click', togglePause);
 
@@ -2425,6 +2769,7 @@ function animate() {
     updatePlayer(dt);
     updateCamera(dt);
     updateEnemies(dt);
+    if (soldierMixer) soldierMixer.update(dt); // rigged soldier animation
   } else if (!started) {
     // slow cinematic orbit over the plaza behind the title screen
     cineYaw += dt * 0.05;
@@ -2458,14 +2803,28 @@ window.__fc = {
   startGame, resetGame, fire, spawnEnemy, removeEnemy, enemies, snapCamera, aimPoint,
   raycaster, muzzleRaycaster, muzzleWorld,
   get soldier() { return soldier; },
+  get soldierMesh() { return soldierMesh; },
   toggleScope, cycleScopeZoom, setScoped, updateScopeUI, scopeFov, scopeLabel,
   togglePause, lockPointer,
+  toggleCrouch, toggleProne, tryJump, setSoldierAnim, updateSoldierAnim,
+  get soldierMixer() { return soldierMixer; },
+  get soldierClips() { return soldierClips; },
+  get soldierActions() { return soldierActions; },
+  get soldierAnimState() { return soldierAnimState; },
+  get soldierJumpScale() { return soldierJumpScale; },
+  get soldierReloadScale() { return soldierReloadScale; },
   get paused() { return paused; },
   get pointerLocked() { return pointerLocked; },
   get envMode() { return envMode; },
   get soldierLoaded() { return soldierLoaded; },
   get soldierError() { return soldierError; },
   get obstacles() { return obstacles; },
+  meshyPlots, car, nearCar, boardCar, disembarkCar, carCanGo, assetsDone,
+  interiorAt, enterableInteriors,
+  get apartmentLoaded() { return apartmentLoaded; },
+  get houseLoaded() { return houseLoaded; },
+  get carLoaded() { return carLoaded; },
+  get carGroup() { return carGroup; },
 };
 </script>
 </body>

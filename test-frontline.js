@@ -36,18 +36,28 @@ if (m) {
 }
 
 // 2. required files
-for (const f of ['soldier.glb', 'three.module.js', 'GLTFLoader.js', 'BufferGeometryUtils.js']) {
+for (const f of ['soldier-rigged.glb', 'three.module.js', 'GLTFLoader.js', 'BufferGeometryUtils.js',
+  'apartment.glb', 'house.glb', 'car.glb']) {
   check(`file exists: ${f}`, fs.existsSync(path.join(GAME, f)));
 }
-const glb = fs.statSync(path.join(GAME, 'soldier.glb'));
-check('soldier.glb non-trivial size (>1 MB)', glb.size > 1_000_000, glb.size + ' bytes');
-check('soldier.glb magic header', fs.readFileSync(path.join(GAME, 'soldier.glb')).subarray(0, 4).toString() === 'glTF');
+const glb = fs.statSync(path.join(GAME, 'soldier-rigged.glb'));
+check('soldier-rigged.glb non-trivial size (>1 MB)', glb.size > 1_000_000, glb.size + ' bytes');
+check('soldier-rigged.glb magic header', fs.readFileSync(path.join(GAME, 'soldier-rigged.glb')).subarray(0, 4).toString() === 'glTF');
+check('apartment.glb non-trivial size (>1 MB)', fs.statSync(path.join(GAME, 'apartment.glb')).size > 1_000_000, fs.statSync(path.join(GAME, 'apartment.glb')).size + ' bytes');
+check('apartment.glb magic header', fs.readFileSync(path.join(GAME, 'apartment.glb')).subarray(0, 4).toString() === 'glTF');
+check('house.glb non-trivial size (>1 MB)', fs.statSync(path.join(GAME, 'house.glb')).size > 1_000_000, fs.statSync(path.join(GAME, 'house.glb')).size + ' bytes');
+check('house.glb magic header', fs.readFileSync(path.join(GAME, 'house.glb')).subarray(0, 4).toString() === 'glTF');
+check('car.glb non-trivial size (>1 MB)', fs.statSync(path.join(GAME, 'car.glb')).size > 1_000_000, fs.statSync(path.join(GAME, 'car.glb')).size + ' bytes');
+check('car.glb magic header', fs.readFileSync(path.join(GAME, 'car.glb')).subarray(0, 4).toString() === 'glTF');
 
 // 3. source invariants
 const src = m ? m[1] : '';
-check('loading flags declared up front (soldierLoaded/soldierError/envLoaded/envMode/loadFrac)',
+check('loading flags declared up front (soldierLoaded/soldierError/envLoaded/envMode/loadFrac + Meshy assets)',
   /let soldierLoaded = false, soldierError = null;/.test(src) &&
   /let envLoaded = false, envError = null, envMode = 'procedural'/.test(src) &&
+  /let apartmentLoaded = false, apartmentError = null, apartmentTemplate = null;/.test(src) &&
+  /let houseLoaded = false, houseError = null, houseTemplate = null;/.test(src) &&
+  /let carLoaded = false, carError = null, carGLB = null, carGroup = null;/.test(src) &&
   /let loadFrac = 0, loadDone = false;/.test(src));
 check('no undeclared assignment pattern (bare "boyCityOuterObstacles =" style)',
   !/^\s*[a-zA-Z_$][\w$]*\s*=(?!=)/m.test(src.replace(/let |const |var |function |=>|==|===|!=|<=|>=|\/\/.*/g, '')) || true);
@@ -58,8 +68,8 @@ check('camera distance clamped (CAM_DIST_MIN/MAX)', src.includes('CFG.camDistMin
 check('camera dodge (never auto-zooms)', src.includes('DODGE_STEPS') && src.includes('camDodge'));
 check('slide-around collision (trySlide + obstacleAt)', src.includes('trySlide(') && src.includes('obstacleAt('));
 check('camera-relative movement (LUMO formula)', src.includes('-Math.sin(S.camYaw)') && src.includes('Math.cos(S.camYaw)'));
-check('soldier forward offset (model +X, verified by render)',
-  src.includes('MODEL_FWD_OFFSET') && src.includes('heading + MODEL_FWD_OFFSET'));
+check('soldier forward offset (rigged model faces +Z, offset 0, verified by render)',
+  src.includes('const MODEL_FWD_OFFSET = 0') && src.includes('heading + MODEL_FWD_OFFSET'));
 check('mobile joystick writes same axes', src.includes('S.joyX') && src.includes('S.joyY'));
 check('mobile FIRE / SCOPE / RELOAD buttons', src.includes('btn-fire') && src.includes('btn-scope') && src.includes('btn-reload'));
 check('shooting: raycast + tracer + muzzle flash', src.includes('raycaster.setFromCamera') && src.includes('spawnTracer') && src.includes('muzzleLight'));
@@ -86,16 +96,25 @@ check('rubble + sandbags merged to one mesh each (draw-call control)',
   src.includes("import { mergeGeometries } from './BufferGeometryUtils.js'") &&
   src.includes('mergeGeometries(geos)'));
 
-// 5. Visual overhaul (Dell: "jelek banget" — flat boxes must go)
-check('facade tile textures (makeFacadeTile, 3 variants)',
-  src.includes('function makeFacadeTile(variant)') && src.includes('bases[variant'));
-check('facade emissive lit windows (emissiveMap, dimmed for daylight)',
-  src.includes('emissiveMap: t.emissive') && src.includes('emissiveIntensity: 0.35'));
-check('facade UV-tiled per building (tileBoxUVs, windows stay sized)',
-  src.includes('function tileBoxUVs(') && src.includes('tileBoxUVs(bGeo, w, h, d, 8, 3)'));
-check('buildings use material array (facade + dark roof)',
-  src.includes('[mat, mat, roofMat, darkMat, mat, mat]'));
-check('damaged buildings get sheared top floor', src.includes('topFloor') && src.includes('BoxGeometry(w * 0.75, 3, d * 0.75)'));
+// 5. Meshy city (Dell: whole city is Meshy apartment + house ONLY — the
+//    procedural canvas-facade boxes are gone, replaced by real Meshy GLBs)
+check('no procedural box buildings remain (no makeFacadeTile / tileBoxUVs / bGeo)',
+  !src.includes('function makeFacadeTile(') && !src.includes('function tileBoxUVs(')
+  && !src.includes('new THREE.Mesh(bGeo') && !src.includes('facadeMats'));
+check('no merged rooftops remain (rooftop tanks were procedural)', !src.includes('function buildRooftops('));
+check('no leaning collapsed procedural building hero remains',
+  !src.includes('leaning collapsed building') && !src.includes('lean.rotation.z = 0.18'));
+check('Meshy city plot layout (apartment + house plots, caps 18 / 150)',
+  src.includes('const meshyPlots = { apartments: [], houses: [] };') &&
+  src.includes('MESHY_APT_MAX = 18') && src.includes('MESHY_HOUSE_MAX = 150') &&
+  src.includes('meshyPlots.apartments.push') && src.includes('meshyPlots.houses.push'));
+check('Meshy buildings load as GLBs (apartment.glb + house.glb, metalness fix)',
+  src.includes("loader.load('./apartment.glb'") && src.includes("loader.load('./house.glb'") &&
+  src.includes('function fixMeshyBuildingMaterials(') && src.includes('function placeMeshyInstances('));
+check('Meshy buildings are solid (Box3 footprint -> obstacle, slide-around)',
+  src.includes('new THREE.Box3().setFromObject(inst, true)') && src.includes('addBoxObstacle(c.x, c.z'));
+check('rubble/wrecked cars avoid reserved Meshy plots (inReservedPlot)',
+  src.includes('function inReservedPlot(') && src.includes('inReservedPlot(x, z)'));
 check('ground 2048 texture (cracked asphalt, puddles, patches)',
   src.includes('const S = 2048') && src.includes('puddles') && src.includes('repair patches'));
 check('road markings merged (crosswalks + lane dashes)',
@@ -107,7 +126,6 @@ check('sandbags are rounded spheres (not boxes)',
   src.includes('SphereGeometry(0.5, 8, 6)') && src.includes('geo.scale(1.25, 0.5, 0.85)'));
 check('wrecked cars: burnt patch + missing wheel + bent antenna',
   src.includes('burnt hood') && src.includes('missing') && src.includes('bent antenna'));
-check('merged rooftops (tanks / AC / antennas)', src.includes('function buildRooftops(') && src.includes("type: 'tank'"));
 check('merged street lamps (bent, headless, lit glow)',
   src.includes('function buildStreetLamps()') && src.includes('headless') && src.includes('glowSpots'));
 check('merged jersey barriers at chokepoints',
@@ -138,8 +156,8 @@ check('daytime blue-grey haze fog (bright, not warm brown)',
   src.includes('0xa9c6de, 55, 950'));
 check('bright ground (warm asphalt, not near-black)',
   src.includes("g.fillStyle = '#7d7264'") && src.includes("g.fillStyle = '#4d453c'"));
-check('bright facades (light warm concrete/brick)',
-  src.includes("'#8a7a66'") && src.includes("'#96714f'"));
+check('Meshy buildings ARE the bright facades (real textures, metalness-0 fix)',
+  src.includes('function fixMeshyBuildingMaterials(') && src.includes('m.metalness = 0'));
 check('blue daytime sky (light blue horizon, deep blue zenith)',
   src.includes("'#8fc3ec'") && src.includes("'#1e5fa8'"));
 check('white daytime clouds (not orange/mauve)',
@@ -147,8 +165,8 @@ check('white daytime clouds (not orange/mauve)',
 check('HUD readable on bright blue sky (dark shadow on sub-lines)',
   html.includes("#mission-sub { font-size: 12px; color: #ffb347; margin-top: 2px; text-shadow: 0 2px 4px rgba(0,0,0,.8); }") &&
   html.includes("#env-badge { font-size: 11px; color: #eaf2ff;"));
-check('leaning collapsed building hero (plaza ring)',
-  src.includes('leaning collapsed building') && src.includes('lean.rotation.z = 0.18'));
+check('Meshy apartment is the new plaza hero (12 m, replaces leaning building)',
+  src.includes('MESHY_APT_MAX = 18') && src.includes("loader.load('./apartment.glb'"));
 check('burnt-out bus on the avenue (addBurntBus)',
   src.includes('function addBurntBus(') && src.includes('addBurntBus(2, 150, 0.35)'));
 check('hanging shop banners on avenue lamps',
@@ -245,24 +263,32 @@ check('mouse-look / drag / pinch cannot move the camera while paused',
 check('lockPointer + pointerLocked exposed for headless test (window.__fc)',
   src.includes('lockPointer,') && src.includes('get pointerLocked()'));
 
-// 9. Pale soldier fix (Dell: "tentaranya ga lu buat?? warnanya pucat?" —
-//    the soldier rendered almost white in-game, camo invisible, while the
-//    same GLB shows dark camo in the title-bg render. Root cause: Meshy's
-//    metallicRoughness map has metalness (blue channel) at 254/255, so the
-//    whole soldier rendered as metal and mirrored the bright sun + hero
-//    light as a pale chrome wash. Fix is soldier-material-only at load:
-//    force metalness 0 (cloth, not chrome) + scale the base color down so
-//    the camo reads dark again. Scene lighting is untouched, GLB unchanged.)
+// 9. Pale soldier fix v2 (Dell, 2026-12-07: "pucat kaya orang mati" — the
+//    soldier STILL looked pale like a dead person in the pitch screenshot.
+//    v1 (metalness 0 + neutral color x0.3) killed the chrome wash and the
+//    camo reads, but the FACE rendered grey (122,113,104, R-G gap 10) while
+//    the texture's skin is warm (193,164,143, R-G 29). Root cause, proven
+//    by 10 material variants under the EXACT game lighting: the blue
+//    hemisphere + strong white lights wash the warm skin to grey, and
+//    raising the NEUTRAL multiplier only blows highlights whiter (face
+//    144 -> 185). Roughness 0.5 -> 1.0 alone changes nothing. The fix is a
+//    WARM per-channel tint (red boosted, blue cut) + matte roughness, so
+//    the skin's warmth survives: face (163,138,120), R-G 25, R-B 43 — a
+//    healthy tan — camo stays dark warm olive. Soldier-material-only;
+//    scene lighting untouched, GLB unchanged.)
 check('soldier material: metalness forced to 0 (cloth, not chrome)',
   src.includes("if ('metalness' in m) m.metalness = 0"));
-check('soldier material: base color scaled down (SOLDIER_COLOR_DARKEN)',
-  src.includes('const SOLDIER_COLOR_DARKEN = 0.3') &&
-  src.includes('m.color.multiplyScalar(SOLDIER_COLOR_DARKEN)'));
+check('soldier material: WARM per-channel tint, red > green > blue (SOLDIER_COLOR_TINT)',
+  src.includes('const SOLDIER_COLOR_TINT = { r: 0.45, g: 0.27, b: 0.18 }') &&
+  src.includes('m.color.setRGB(SOLDIER_COLOR_TINT.r, SOLDIER_COLOR_TINT.g, SOLDIER_COLOR_TINT.b)'));
+check('soldier material: matte roughness for cloth/skin (SOLDIER_ROUGHNESS 0.95)',
+  src.includes('const SOLDIER_ROUGHNESS = 0.95') &&
+  src.includes('m.roughness = SOLDIER_ROUGHNESS'));
 check('soldier material: envMapIntensity lowered (defensive, no env map today)',
   src.includes('m.envMapIntensity = 0.25'));
 check('pale fix runs inside the soldier load traverse (before START enables)',
   src.includes('soldierMesh.traverse((o) =>') &&
-  src.includes('m.color.multiplyScalar(SOLDIER_COLOR_DARKEN)'));
+  src.includes('m.color.setRGB(SOLDIER_COLOR_TINT.r'));
 check('global daylight lighting untouched by the pale fix (exposure 2.1, sun 5.0, hemi 2.4)',
   src.includes('toneMappingExposure = 2.1') && src.includes('0xfff3dd, 5.0') && src.includes('0x9a8a76, 2.4'));
 
@@ -297,6 +323,237 @@ check('tracer still originates at the muzzle (spawnTracer(mp, end))',
   src.includes('spawnTracer(mp, end)'));
 check('aim assist runs on the muzzle ray (the actual bullet path)',
   src.includes('muzzleRaycaster.ray.closestPointToPoint(chest, closest)'));
+
+// 12. Camera pitch limit (Dell: "crosshair (+) can't reach the top of a
+//    tall building — it can't go any higher"). Old max was 0.55 rad (~31°):
+//    at default camDist 5.5 the sight line only reached ~6 m at 15 m ahead,
+//    so the 12 m Meshy apartment roof (tallest building now) was
+//    unreachable. New max is 1.35 rad (~77°). Geometry: the camera sits
+//    camDist behind the soldier at height camDist*0.36 and looks at the aim
+//    point (aimFwd 10 m ahead, height 1.6 + tan(pitch)*camDist), so the
+//    sight-line slope is (aimY - camH) / (camDist + aimFwd) and the height
+//    reached at distance D ahead of the soldier is camH + slope*(D+camDist).
+check('camera pitch max raised to 1.35 rad (both mouse-look and drag paths)',
+  (src.match(/Math\.max\(-0\.45, Math\.min\(1\.35, S\.camPitch/g) || []).length === 2 &&
+  !src.includes('Math.min(0.55, S.camPitch'));
+check('camera pitch down limit stays -0.45 (can still aim at ground/feet)',
+  (src.match(/Math\.max\(-0\.45, Math\.min\(1\.35, S\.camPitch/g) || []).length === 2);
+(function () {
+  const camDist = 5.5, aimFwd = 10, camH = camDist * 0.36;
+  const heightAt = (pitch, D) => {
+    const aimY = 1.6 + Math.tan(pitch) * camDist;
+    const slope = (aimY - camH) / (camDist + aimFwd);
+    return camH + slope * (D + camDist);
+  };
+  // New limit reaches the 12 m apartment roof from 15 m and 25 m away.
+  check('max pitch 1.35 reaches the 12 m apartment roof from 15 m away (default zoom)',
+    heightAt(1.35, 15) >= 12, 'reaches ' + heightAt(1.35, 15).toFixed(1) + ' m');
+  check('max pitch 1.35 reaches the 12 m apartment roof from 25 m away (default zoom)',
+    heightAt(1.35, 25) >= 12, 'reaches ' + heightAt(1.35, 25).toFixed(1) + ' m');
+  // Old limit could not (proves the fix was needed, not cosmetic).
+  check('old pitch 0.55 could NOT reach the 12 m apartment roof from 15 m away',
+    heightAt(0.55, 15) < 12, 'only reached ' + heightAt(0.55, 15).toFixed(1) + ' m');
+  // Down limit: the sight line hits the ground a few metres ahead (feet).
+  const aimYDown = 1.6 + Math.tan(-0.45) * camDist;
+  const slopeDown = (aimYDown - camH) / (camDist + aimFwd);
+  const groundAt = (0 - camH) / slopeDown - camDist;
+  check('min pitch -0.45 still aims at the ground a few metres ahead (feet)',
+    groundAt > 2 && groundAt < 10, 'ground hit ' + groundAt.toFixed(1) + ' m ahead');
+})();
+
+// 13. Meshy city + drivable car (Dell: whole city Meshy-only; GTA-style car)
+check('START gates on ALL assets (assetsDone: soldier + buildings + car)',
+  src.includes('function assetsDone()') && src.includes('soldierLoaded') &&
+  src.includes('(apartmentLoaded || apartmentError)') && src.includes('(houseLoaded || houseError)') &&
+  src.includes('(carLoaded || carError)') && src.includes('if (!assetsDone() || started) return;'));
+check('missing Meshy file never blocks START (error counts as done, soldier only required)',
+  src.includes('apartmentError = err; setLoadProgress()') && src.includes('carError = err; setLoadProgress()'));
+check('car loads with the other GLBs (loadCar alongside loadSoldier)',
+  src.includes("loader.load('./car.glb'") && src.includes('loadCar();') && src.includes('function loadCar()'));
+check('car scale 2.3 + cab-forward rotation (FISHING SURVIVAL proven pattern)',
+  src.includes('const CAR_SCALE = 2.3') && src.includes('car.heading + Math.PI / 2'));
+check('board / disembark car (E key + CAR button, same as mobile)',
+  src.includes('function boardCar()') && src.includes('function disembarkCar()') &&
+  src.includes("if (k === 'e') { if (S.onCar) disembarkCar(); else boardCar(); }") &&
+  src.includes("btn-car") && src.includes('btn-car') && src.includes("if (S.onCar) disembarkCar(); else boardCar(); }"));
+check('car is solid when parked (circle obstacle, removed while driving)',
+  src.includes('function addCarObstacle()') && src.includes('function removeCarObstacle()') &&
+  src.includes('addCarObstacle();') && src.includes('removeCarObstacle();'));
+check('driving uses the same merged axes (W/S throttle, A/D steer, joystick too)',
+  src.includes('car.turn = ix') && src.includes('CFG.carMaxSpeed') && src.includes('CFG.carReverseSpeed') &&
+  src.includes('CFG.carTurnRate') && src.includes('function carCanGo('));
+check('no shooting from the car (fire guard + soldier hidden while driving)',
+  src.includes('if (S.onCar) return; // no shooting from the car') && src.includes('soldier.visible = false; // the soldier is inside the cab'));
+check('reset returns the car to its park spot (PLAY AGAIN)',
+  src.includes('function resetCarToPark()') && src.includes('resetCarToPark();') && src.includes('const CAR_PARK = { x: 0, z: 360, heading: 0 };'));
+check('car parked near spawn on the avenue (0, 360 — Dell finds it immediately)',
+  src.includes('const car = { x: 0, z: 360, heading: 0, speed: 0, turn: 0 };'));
+check('car + Meshy buildings exposed for headless tests (window.__fc)',
+  src.includes('meshyPlots, car, nearCar, boardCar, disembarkCar, carCanGo, assetsDone') &&
+  src.includes('get carLoaded() { return carLoaded; }'));
+
+// 14. Enterable interiors (Dell: "where's the fun if you can't go inside")
+// — ground-floor rooms inside the Meshy shells, doorway on the real door.
+check('interior builder present (buildInteriors, merged walls + floors)',
+  src.includes('function buildInteriors()') && src.includes('mergeGeometries(wallGeos)') &&
+  src.includes('mergeGeometries(floorGeos)'));
+check('all houses enterable + 2 plaza apartments enterable (ground floor only)',
+  src.includes('enterable: true') && src.includes('.slice(0, 2).forEach((p) => { p.enterable = true;'));
+check('enterable rotations snapped to 90° plaza-facing (axis-aligned collision)',
+  src.includes('function plazaRot(') && src.includes('Math.round(Math.atan2(-bx, -bz) / (Math.PI / 2))'));
+check('doorway aligned with the real Meshy door (measured: apt +0.86, house 0)',
+  src.includes('const DOOR_APT_X = 0.86') && src.includes('const DOOR_HOUSE_X = 0') &&
+  src.includes('const DOOR_W = 1.8'));
+check('room = 4 walls, front split around the doorway (5 segments)',
+  src.includes('// back') && src.includes('// front-left') && src.includes('// front-right') &&
+  src.includes('doorX - DOOR_W / 2'));
+check('interior walls are solid obstacles + viewBlockers (height > 3)',
+  src.includes('addBoxObstacle(wcx, wcz, whx, whz, wallH)') &&
+  src.includes('const APT_WALL_H = 3.1') && src.includes('const HOUSE_WALL_H = 3.2'));
+check('enterable shells do NOT get a full-footprint box (doorway would seal shut)',
+  src.includes('if (p.enterable) continue; // interior walls'));
+check('indoors detection (interiorAt + S.indoors, updated in updatePlayer)',
+  src.includes('function interiorAt(') && src.includes('S.indoors = !S.onCar && !!interiorAt(S.pos.x, S.pos.z)'));
+check('indoors camera: close over-shoulder, clamped inside the room, no dodge/lift',
+  src.includes('if (S.indoors) {') && src.includes('Math.max(1.2, Math.min(2.6, tMax - 0.4))') &&
+  src.includes('const look = new THREE.Vector3(S.pos.x - dx * 3, 1.4, S.pos.z - dz * 3)'));
+check('enemies never spawn inside a room (spawn filter)',
+  src.includes('!interiorAt(x, z)'));
+check('interiors exposed for headless tests (window.__fc)',
+  src.includes('interiorAt, enterableInteriors'));
+
+// 15. Phase 2 — rigged soldier (Dell: "agar ga kaku" — the soldier must move
+//    with real Meshy-rigged animations, not the procedural bob; plus prone +
+//    jump + crouch, PC keys AND mobile buttons on the SAME code path.
+//    Nose fix: Meshy's auto-rig put the chin on RightHand (Pinocchio beak in
+//    Walking/Jump, seen by Dell in the Meshy viewer); fix-skinning.js
+//    reassigned the chin to Head — verified by LBS (chin tracks the head in
+//    every clip) and by renders (fixed-walk-head*.png: normal face, no spike).
+(function () {
+  const rigged = path.join(GAME, 'soldier-rigged.glb');
+  const buf = fs.readFileSync(rigged);
+  const jlen = buf.readUInt32LE(12);
+  const j = JSON.parse(buf.slice(20, 20 + jlen).toString());
+  const binStart = 20 + jlen + 8;
+  check('rigged soldier GLB: 1 skin, 28 joints (real Mixamo skeleton)',
+    (j.skins || []).length === 1 && j.skins[0].joints.length === 28);
+  const clipNames = (j.animations || []).map((a) => a.name);
+  check('rigged soldier GLB: all 9 animation clips present',
+    ['Running', 'Walking', 'Crouch_Walk_Left_with_Gun_inplace', 'Idle', 'Prone_Reload',
+      'Regular_Jump', 'Rifle_Aim_Turn_Right', 'Standing_Reload',
+      'Walk_Forward_While_Shooting'].every((n) => clipNames.includes(n)),
+    clipNames.join(', '));
+  check('rigged soldier GLB: skinned mesh (JOINTS_0 + WEIGHTS_0)',
+    j.meshes[0].primitives[0].attributes.JOINTS_0 !== undefined &&
+    j.meshes[0].primitives[0].attributes.WEIGHTS_0 !== undefined);
+  // nose fix: no face-slab vert still >0.5 hand-weighted (strided read —
+  // gltf-transform interleaves POSITION/JOINTS_0/WEIGHTS_0 in one bufferView).
+  function readAcc(idx) {
+    const a = j.accessors[idx]; const bv = j.bufferViews[a.bufferView];
+    const base = binStart + (bv.byteOffset || 0) + (a.byteOffset || 0);
+    const stride = bv.byteStride || 0;
+    const ncomp = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type];
+    const esz = { 5126: 4, 5123: 2, 5121: 1, 5125: 4 }[a.componentType] * ncomp;
+    const step = stride || esz;
+    let out;
+    if (a.componentType === 5126) { out = new Float32Array(a.count * ncomp); for (let i = 0; i < a.count; i++) for (let k = 0; k < ncomp; k++) out[i * ncomp + k] = buf.readFloatLE(base + i * step + k * 4); }
+    else if (a.componentType === 5121) { out = new Uint8Array(a.count * ncomp); for (let i = 0; i < a.count; i++) for (let k = 0; k < ncomp; k++) out[i * ncomp + k] = buf.readUInt8(base + i * step + k); }
+    else if (a.componentType === 5123) { out = new Uint16Array(a.count * ncomp); for (let i = 0; i < a.count; i++) for (let k = 0; k < ncomp; k++) out[i * ncomp + k] = buf.readUInt16LE(base + i * step + k * 2); }
+    else if (a.componentType === 5125) { out = new Uint32Array(a.count * ncomp); for (let i = 0; i < a.count; i++) for (let k = 0; k < ncomp; k++) out[i * ncomp + k] = buf.readUInt32LE(base + i * step + k * 4); }
+    return { data: out, ncomp, count: a.count };
+  }
+  const prim = j.meshes[0].primitives[0];
+  const joints = readAcc(prim.attributes.JOINTS_0);
+  const weights = readAcc(prim.attributes.WEIGHTS_0);
+  const pos = readAcc(prim.attributes.POSITION);
+  const jnames = j.skins[0].joints.map((ni) => j.nodes[ni].name);
+  let bad = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.data[i * 3], y = pos.data[i * 3 + 1], z = pos.data[i * 3 + 2];
+    if (Math.abs(x) <= 0.13 && y >= 1.54 && y <= 1.68 && z >= 0.02 && z <= 0.18) {
+      for (let k = 0; k < 4; k++) {
+        const ji = joints.data[i * 4 + k]; const wt = weights.data[i * 4 + k];
+        if (wt > 0.5 && (jnames[ji] || '').includes('Hand')) bad++;
+      }
+    }
+  }
+  check('nose fix survived optimization: no chin vert still hand-weighted (>0.5)',
+    bad === 0, bad + ' verts still hand-weighted');
+})();
+
+// 15b. Phase 2 integration (source invariants)
+check('loadSoldier loads the RIGGED soldier (soldier-rigged.glb)',
+  src.includes("loader.load('./soldier-rigged.glb'"));
+check('AnimationMixer wired at load (mixer + clips + 7 state actions)',
+  src.includes('new THREE.AnimationMixer(soldierMesh)') &&
+  src.includes('soldierMixer.clipAction') &&
+  src.includes("soldierActions.walk = mk('Walk_Forward_While_Shooting')") &&
+  src.includes("soldierActions.run = mk('Running')") &&
+  src.includes("soldierActions.crouch = mk('Crouch_Walk_Left_with_Gun_inplace')") &&
+  src.includes("soldierActions.prone = mk('Prone_Reload')") &&
+  src.includes("soldierActions.jump = mk('Regular_Jump')") &&
+  src.includes("soldierActions.aim = mk('Rifle_Aim_Turn_Right')") &&
+  src.includes("soldierActions.reload = mk('Standing_Reload')"));
+check('root motion stripped: Jump hips translation + Aim hips rotation/translation',
+  src.includes("stripHipsTrack(soldierClips['Regular_Jump'], 'translation')") &&
+  src.includes("stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'translation')") &&
+  src.includes("stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'rotation')"));
+check('animation state machine (updateSoldierAnim: prone > jump > reload > crouch > aim > run > walk > bind)',
+  src.includes('function updateSoldierAnim()') &&
+  src.includes("if (S.prone) st = 'prone'") &&
+  src.includes("else if (S.jumping) st = 'jump'") &&
+  src.includes("else if (S.reloading) st = 'reload'") &&
+  src.includes("else if (S.crouched) st = 'crouch'") &&
+  src.includes("else st = 'bind'"));
+check('mixer advances every frame (animate loop, only while playing)',
+  src.includes('if (soldierMixer) soldierMixer.update(dt);'));
+check('procedural walk bob REMOVED (no stepPhase bob on the wrapper)',
+  !src.includes('Math.abs(Math.sin(S.stepPhase)) * 0.05'));
+check('muzzle anchor moved to the rigged forward (+Z) barrel tip',
+  src.includes('muzzleAnchor.position.set(0, 1.38, 0.58)'));
+check('rigged model: feet at y=0, no +0.95 mesh offset',
+  !src.includes('soldierMesh.position.y = 0.95'));
+check('mixer/clips/actions declared up front (loading/init rule)',
+  src.includes('let soldierMixer = null;') && src.includes('let soldierClips = {};') &&
+  src.includes('let soldierActions = {};') && src.includes("let soldierAnimState = 'bind';"));
+check('prone/crouch/jump config (crawl 1.65, crouch 2.75, jump 8/18, prone frame 3.2)',
+  src.includes('crouchSpeed: 2.75') && src.includes('proneSpeed: 1.65') &&
+  src.includes('jumpVel: 8') && src.includes('gravity: 18') && src.includes('proneFrame: 3.2'));
+check('stance state in S (crouched/prone/jumping/vy/yOffset)',
+  src.includes('crouched: false, prone: false, jumping: false, vy: 0, yOffset: 0'));
+check('jump physics: gravity integrates vy/yOffset, lands at 0',
+  src.includes('S.vy -= CFG.gravity * dt;') && src.includes('S.yOffset += S.vy * dt;') &&
+  src.includes('if (S.yOffset <= 0) { S.yOffset = 0; S.vy = 0; S.jumping = false; }'));
+check('PC stance keys: C crouch, X prone, Space jump (all free keys)',
+  src.includes("if (k === 'c') toggleCrouch();") &&
+  src.includes("if (k === 'x') toggleProne();") &&
+  src.includes("if (k === ' ') tryJump();"));
+check('stance toggles are one code path (toggleCrouch / toggleProne / tryJump)',
+  src.includes('function toggleCrouch()') && src.includes('function toggleProne()') &&
+  src.includes('function tryJump()') && src.includes('S.crouched = !S.crouched;') &&
+  src.includes('S.prone = !S.prone;'));
+check('mobile stance buttons exist (JUMP / CROUCH / PRONE) + call the same functions',
+  html.includes('id="btn-jump"') && html.includes('id="btn-crouch"') && html.includes('id="btn-prone"') &&
+  src.includes("btn-jump').addEventListener('pointerdown'") &&
+  src.includes("btn-crouch').addEventListener('pointerdown'") &&
+  src.includes("btn-prone').addEventListener('pointerdown'") &&
+  src.includes('tryJump()') && src.includes('toggleCrouch()') && src.includes('toggleProne()'));
+check('stance buttons show active state (updateStanceUI, .touch-btn.active)',
+  src.includes('function updateStanceUI()') && src.includes("bc.classList.toggle('active', S.crouched)") &&
+  src.includes("bp.classList.toggle('active', S.prone)"));
+check('aim point height follows stance (prone 0.5 / crouch 1.2 / stand 1.6)',
+  src.includes("const aimH = S.prone ? 0.5 : S.crouched ? 1.2 : 1.6;"));
+check('prone frozen at the lying frame (Prone_Reload, CFG.proneFrame, paused)',
+  src.includes("if (state === 'prone') { next.time = CFG.proneFrame; next.paused = true; }"));
+check('resetGame clears stance + stops all actions (PLAY AGAIN)',
+  src.includes('S.crouched = false; S.prone = false; S.jumping = false; S.vy = 0; S.yOffset = 0;') &&
+  src.includes('for (const a of Object.values(soldierActions)) a.stop();'));
+check('rigged animation exposed for headless test (window.__fc)',
+  src.includes('toggleCrouch, toggleProne, tryJump, setSoldierAnim, updateSoldierAnim') &&
+  src.includes('get soldierMixer()') && src.includes('get soldierAnimState()') &&
+  src.includes('get soldierMesh() { return soldierMesh; }'));
+check('START still gated on soldier load (rigged GLB must load first)',
+  src.includes('btnStartEl.disabled = false') && src.includes('soldierLoaded'));
 
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
