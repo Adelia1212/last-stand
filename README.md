@@ -53,7 +53,7 @@ Fingers/head/feet verified correct (no mitten hands).
 ## Tests
 
 ```bash
-node test-frontline.js   # 90 static checks: syntax, files, invariants
+node test-frontline.js   # 117 static checks: syntax, files, invariants
 node shot-visual.js      # headless load + fresh title/gameplay screenshots
 node test-move.js        # headless movement/fire/spawn regression check
 node test-scope.js       # headless scope toggle / zoom 2x-6x check
