@@ -1,0 +1,2354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>LAST STAND — GTA-style War Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #1a0f0a;
+    font-family: 'Segoe UI', Arial, sans-serif; color: #f5e9d0;
+    -webkit-user-select: none; user-select: none; touch-action: none; }
+  #game-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+  /* ---------- loading / title ---------- */
+  .overlay { position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; z-index: 50; text-align: center;
+    background: radial-gradient(ellipse at 50% 30%, rgba(74,36,16,.78) 0%, rgba(26,15,10,.86) 65%, rgba(13,6,3,.93) 100%); }
+  /* Title / loading backdrop: the Meshy soldier over the war city
+     (title-bg.png, composited from the real soldier GLB render + a clean
+     blue-sky city frame). The image already carries legibility gradients,
+     so the CSS gradient on top is mild — just insurance for odd aspect
+     ratios, where background-size:cover crops differently. Fallback color
+     shows if the image ever fails to load; START is unaffected. */
+  #loading-screen { background:
+    linear-gradient(rgba(10,5,2,.30), rgba(10,5,2,.22) 50%, rgba(10,5,2,.42)),
+    url('title-bg.png') center/cover no-repeat, #1a0f0a; }
+  .hidden { display: none !important; }
+  h1.title { font-size: clamp(42px, 9vw, 84px); letter-spacing: 6px; color: #ffb347;
+    text-shadow: 0 0 24px rgba(255, 120, 20, .55), 0 4px 0 #7a2d05; font-weight: 900; }
+  .subtitle { font-size: clamp(14px, 2.5vw, 20px); color: #e8c9a0; letter-spacing: 3px;
+    margin-top: 6px; text-transform: uppercase; }
+  .tagline { margin-top: 18px; font-size: 15px; color: #c9a06a; max-width: 560px; line-height: 1.5; padding: 0 16px; }
+  #load-bar-wrap { width: min(420px, 80vw); height: 14px; background: #2a1a10;
+    border: 1px solid #6b4423; border-radius: 8px; margin-top: 28px; overflow: hidden; }
+  #load-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #ff7a1a, #ffb347); transition: width .2s; }
+  #load-text { margin-top: 10px; font-size: 14px; color: #e8c9a0; }
+  .big-btn { margin-top: 26px; padding: 14px 44px; font-size: 20px; font-weight: 800; letter-spacing: 2px;
+    color: #1a0f0a; background: linear-gradient(180deg, #ffb347, #ff7a1a); border: none; border-radius: 10px;
+    cursor: pointer; box-shadow: 0 6px 0 #7a2d05, 0 10px 24px rgba(0,0,0,.5); }
+  .big-btn:active { transform: translateY(4px); box-shadow: 0 2px 0 #7a2d05; }
+  .big-btn:disabled { filter: grayscale(.8) brightness(.6); cursor: wait; }
+  .howto { margin-top: 26px; font-size: 13px; color: #b99b78; line-height: 1.9; padding: 0 16px; }
+  .howto b { color: #ffb347; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
+  #hud .corner { position: absolute; }
+  #health-wrap { top: 14px; left: 14px; width: min(240px, 42vw); }
+  #health-label { font-size: 12px; letter-spacing: 2px; color: #ffb347; margin-bottom: 4px; font-weight: 700; text-shadow: 0 2px 4px rgba(0,0,0,.8); }
+  #health-bar-outer { height: 14px; background: rgba(0,0,0,.55); border: 1px solid #6b4423; border-radius: 7px; overflow: hidden; }
+  #health-bar { height: 100%; width: 100%; background: linear-gradient(90deg, #57d977, #a8e063); }
+  #ammo-wrap { top: 14px; right: 14px; text-align: right; }
+  #ammo-num { font-size: 30px; font-weight: 900; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,.7); line-height: 1; }
+  #ammo-num .res { font-size: 15px; color: #ffb347; }
+  #ammo-label { font-size: 11px; letter-spacing: 2px; color: #e8c9a0; text-shadow: 0 2px 4px rgba(0,0,0,.8); }
+  #mission-wrap { top: 14px; left: 50%; transform: translateX(-50%); text-align: center; width: min(420px, 60vw); }
+  #mission-text { font-size: 14px; font-weight: 700; color: #ffe1b0; text-shadow: 0 2px 4px rgba(0,0,0,.8); }
+  #mission-sub { font-size: 12px; color: #ffb347; margin-top: 2px; text-shadow: 0 2px 4px rgba(0,0,0,.8); }
+  #env-badge { font-size: 11px; color: #eaf2ff; margin-top: 2px; letter-spacing: 1px; text-shadow: 0 2px 4px rgba(0,0,0,.8); }
+  #kill-wrap { top: 64px; right: 14px; text-align: right; font-size: 13px; color: #e8c9a0; text-shadow: 0 2px 4px rgba(0,0,0,.8); }
+  #kill-wrap b { color: #ffb347; font-size: 16px; }
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px;
+    transform: translate(-50%, -50%); pointer-events: none; }
+  #crosshair::before, #crosshair::after { content: ''; position: absolute; background: rgba(255,255,255,.9);
+    box-shadow: 0 0 3px #000; }
+  #crosshair::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
+  #crosshair::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
+  #crosshair .dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; border-radius: 50%;
+    background: #ff5a1a; transform: translate(-50%, -50%); }
+  #crosshair.scoped { width: 14px; height: 14px; }
+  #crosshair.hit { filter: drop-shadow(0 0 6px #ff2020); }
+  #crosshair.hit::before, #crosshair.hit::after { background: #ff2020; }
+  #hitmarker { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%) rotate(45deg);
+    width: 34px; height: 34px; opacity: 0; pointer-events: none; }
+  #hitmarker::before, #hitmarker::after { content: ''; position: absolute; background: #ff2020;
+    box-shadow: 0 0 4px #000; }
+  #hitmarker::before { left: 50%; top: 0; width: 3px; height: 100%; transform: translateX(-50%); }
+  #hitmarker::after { top: 50%; left: 0; height: 3px; width: 100%; transform: translateY(-50%); }
+  #damage-flash { position: absolute; inset: 0; background: radial-gradient(ellipse at center,
+    transparent 55%, rgba(255,0,0,.55) 100%); opacity: 0; pointer-events: none; }
+  #scope-overlay { position: absolute; inset: 0; pointer-events: none; opacity: 0;
+    background: radial-gradient(circle at center, transparent 34%, rgba(0,0,0,.92) 36%); }
+  /* 6x long zoom: narrower scope tunnel + finer crosshair than 2x close zoom */
+  #scope-overlay.scope-long { background: radial-gradient(circle at center, transparent 22%, rgba(0,0,0,.95) 24%); }
+  #crosshair.scope-long { width: 10px; height: 10px; }
+  #scope-label { position: absolute; left: 50%; top: calc(50% + 40px); transform: translateX(-50%);
+    font-size: 13px; font-weight: 800; letter-spacing: 2px; color: #ffb347;
+    text-shadow: 0 2px 4px #000; display: none; }
+  #scope-label.on { display: block; }
+  #reload-tip { position: absolute; left: 50%; bottom: 22%; transform: translateX(-50%);
+    font-size: 15px; font-weight: 700; color: #ffb347; text-shadow: 0 2px 4px #000; display: none; }
+  #toast { position: absolute; left: 50%; top: 22%; transform: translateX(-50%);
+    font-size: 15px; color: #ffe1b0; text-shadow: 0 2px 4px #000; opacity: 0; transition: opacity .3s; }
+
+  /* ---------- mobile controls ---------- */
+  #touch-ui { position: fixed; inset: 0; z-index: 30; pointer-events: none; display: none; }
+  #touch-ui.on { display: block; }
+  #joy-base { position: absolute; left: 18px; bottom: 22px; width: 124px; height: 124px;
+    border-radius: 50%; background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.25);
+    pointer-events: auto; }
+  #joy-knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; border-radius: 50%;
+    background: rgba(255,179,71,.85); transform: translate(-50%,-50%); }
+  .touch-btn { position: absolute; pointer-events: auto; border-radius: 50%; border: 2px solid rgba(255,255,255,.35);
+    background: rgba(0,0,0,.45); color: #fff; font-weight: 800; text-align: center; }
+  #btn-fire { right: 22px; bottom: 30px; width: 88px; height: 88px; font-size: 15px; line-height: 84px;
+    background: rgba(200,40,20,.65); }
+  #btn-fire:active { background: rgba(255,60,20,.9); }
+  #btn-scope { right: 122px; bottom: 96px; width: 62px; height: 62px; font-size: 11px; line-height: 58px; }
+  #btn-zoom { right: 122px; bottom: 170px; width: 62px; height: 62px; font-size: 15px; line-height: 58px; }
+  .touch-btn.active { background: rgba(255,122,26,.85); border-color: #ffb347; }
+  #btn-reload { right: 30px; bottom: 132px; width: 62px; height: 62px; font-size: 11px; line-height: 58px; }
+  #btn-run { right: 122px; bottom: 26px; width: 62px; height: 62px; font-size: 11px; line-height: 58px; }
+  #btn-mute { position: absolute; top: 64px; left: 14px; pointer-events: auto; z-index: 31;
+    background: rgba(0,0,0,.5); color: #ffb347; border: 1px solid #6b4423; border-radius: 8px;
+    padding: 6px 12px; font-size: 13px; cursor: pointer; }
+  #btn-mute-pc { position: fixed; top: 64px; left: 14px; z-index: 31; background: rgba(0,0,0,.5);
+    color: #ffb347; border: 1px solid #6b4423; border-radius: 8px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+
+  /* ---------- end screens ---------- */
+  #end-title { font-size: clamp(34px, 7vw, 64px); font-weight: 900; letter-spacing: 4px; color: #ffb347;
+    text-shadow: 0 0 24px rgba(255,120,20,.5); }
+  #end-stats { margin-top: 14px; font-size: 16px; color: #e8c9a0; line-height: 1.8; }
+</style>
+</head>
+<body>
+<canvas id="game-canvas"></canvas>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="health-wrap" class="corner">
+    <div id="health-label">HEALTH</div>
+    <div id="health-bar-outer"><div id="health-bar"></div></div>
+  </div>
+  <div id="ammo-wrap" class="corner">
+    <div id="ammo-num"><span id="ammo-cur">30</span><span class="res"> / ∞</span></div>
+    <div id="ammo-label">M4 · 5.56MM</div>
+  </div>
+  <div id="mission-wrap" class="corner">
+    <div id="mission-text">MISSION: ELIMINATE 10 ENEMIES TO SECURE THE DISTRICT</div>
+    <div id="mission-sub">ENEMIES LEFT: <span id="enemies-left">10</span></div>
+    <div id="env-badge"></div>
+  </div>
+  <div id="kill-wrap" class="corner">KILLS <b id="kill-num">0</b></div>
+  <div id="crosshair"><div class="dot"></div></div>
+  <div id="hitmarker"></div>
+  <div id="damage-flash"></div>
+  <div id="scope-overlay"></div>
+  <div id="scope-label"></div>
+  <div id="reload-tip">PRESS R TO RELOAD</div>
+  <div id="toast"></div>
+</div>
+
+<!-- Mobile controls -->
+<div id="touch-ui">
+  <div id="joy-base"><div id="joy-knob"></div></div>
+  <div id="btn-fire" class="touch-btn">FIRE</div>
+  <div id="btn-scope" class="touch-btn">SCOPE</div>
+  <div id="btn-zoom" class="touch-btn">2×</div>
+  <div id="btn-reload" class="touch-btn">RELOAD</div>
+  <div id="btn-run" class="touch-btn">RUN</div>
+</div>
+<button id="btn-mute" class="hidden">🔊 SOUND ON</button>
+
+<!-- Loading -->
+<div id="loading-screen" class="overlay">
+  <h1 class="title">LAST STAND</h1>
+  <div class="subtitle">GTA-style open-world war</div>
+  <div class="tagline">A war-torn district under a bright blue sky. You are the last squad standing.
+    Clear the streets, take the plaza, and secure the district — one mag at a time.</div>
+  <div id="load-bar-wrap"><div id="load-bar"></div></div>
+  <div id="load-text">Loading soldier…</div>
+  <button id="btn-start" class="big-btn" disabled>START MISSION</button>
+  <div class="howto">
+    <b>WASD / ARROWS</b> move &nbsp;·&nbsp; <b>MOUSE DRAG</b> look &amp; aim (up/down) &nbsp;·&nbsp; <b>CLICK</b> fire &nbsp;·&nbsp; <b>RIGHT MOUSE</b> scope (toggle)<br>
+    <b>R</b> reload &nbsp;·&nbsp; <b>SHIFT</b> run &nbsp;·&nbsp; <b>V / WHEEL</b> scope zoom 2× / 6× &nbsp;·&nbsp; <b>M</b> mute &nbsp;·&nbsp; <b>P</b> pause<br>
+    On mobile: left joystick to move, drag to look, FIRE / SCOPE / ZOOM / RELOAD buttons.
+  </div>
+</div>
+
+<!-- Win / Lose -->
+<div id="end-screen" class="overlay hidden">
+  <div id="end-title">DISTRICT SECURED</div>
+  <div id="end-stats"></div>
+  <button id="btn-restart" class="big-btn">PLAY AGAIN</button>
+</div>
+
+<!-- Pause -->
+<div id="pause-screen" class="overlay hidden" style="background:rgba(10,5,2,.82)">
+  <div id="end-title" style="font-size:44px">PAUSED</div>
+  <button id="btn-resume" class="big-btn">RESUME</button>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "./three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from './GLTFLoader.js';
+import { mergeGeometries } from './BufferGeometryUtils.js';
+
+// ============================================================================
+// LAST STAND — v1. War-torn city district, GTA-style open world.
+// All loading flags are declared TOGETHER up front (Dell rule: never an
+// undeclared assignment in the module — that is what froze loading before).
+// ============================================================================
+
+// ---------- ALL loading / init flags, declared up front ----------
+let soldierLoaded = false, soldierError = null;
+let envLoaded = false, envError = null, envMode = 'procedural'; // 'procedural' | 'meshy'
+let envTried = false, envSwapDone = false;
+let loadFrac = 0, loadDone = false;
+let audioReady = false, audioCtx = null, masterGain = null, muted = false;
+let started = false, paused = false, gameOver = false, won = false;
+
+// ---------- Config ----------
+const CFG = {
+  worldHalf: 490,            // playable bounds (+-490 m), procedural city is 1000x1000
+  walkSpeed: 5.5, runSpeed: 9.5, // run a touch faster so 1 km crossings don't drag
+  magSize: 30, reloadTime: 1.6, fireInterval: 0.12,
+  enemyTotal: 10, enemyMaxAlive: 5, enemyHP: 100, playerHP: 100,
+  enemyRange: 46, enemyDamage: 8,
+  camDistDefault: 5.5, camDistMin: 3.5, camDistMax: 12,
+  fovNormal: 55, fovScopeClose: 28, fovScopeLong: 9, // M4 telescopic scope: 2x close / 6x long
+  scopeDist: 9,
+};
+
+// ---------- State ----------
+const S = {
+  pos: new THREE.Vector3(0, 0, 392),   // player ground position (y = groundY)
+  heading: 0,                            // facing angle; 0 = facing -Z (toward plaza/north)
+  camYaw: 0, camPitch: 0.12, camDodge: 0, camLift: 0,
+  camDist: CFG.camDistDefault, camDistTarget: CFG.camDistDefault,
+  keys: {}, joyX: 0, joyY: 0, joyActive: false,
+  moving: false, running: false, stepPhase: 0,
+  health: CFG.playerHP, lastDamageAt: -99,
+  ammo: CFG.magSize, reloading: false, reloadEndAt: 0, lastShotAt: -99,
+  firing: false, scoped: false, scopeZoom: 'close', fov: CFG.fovNormal, camKick: 0,
+  kills: 0, spawned: 0, shotsFired: 0, shotsHit: 0,
+  missionStartAt: 0, elapsed: 0, runTouch: false,
+  dragId: null, lastPX: 0, lastPY: 0,
+  pinchDist: 0,
+};
+
+// ---------- DOM (all grabbed once, up front) ----------
+const canvas = document.getElementById('game-canvas');
+const $ = (id) => document.getElementById(id);
+const hudEl = $('hud'), loadBarEl = $('load-bar'), loadTextEl = $('load-text'),
+  btnStartEl = $('btn-start'), loadingScreenEl = $('loading-screen'),
+  endScreenEl = $('end-screen'), endTitleEl = $('end-title'), endStatsEl = $('end-stats'),
+  pauseScreenEl = $('pause-screen'),
+  healthBarEl = $('health-bar'), ammoCurEl = $('ammo-cur'),
+  enemiesLeftEl = $('enemies-left'), killNumEl = $('kill-num'),
+  crosshairEl = $('crosshair'), hitmarkerEl = $('hitmarker'),
+  damageFlashEl = $('damage-flash'), scopeOverlayEl = $('scope-overlay'),
+  scopeLabelEl = $('scope-label'), btnScopeEl = $('btn-scope'), btnZoomEl = $('btn-zoom'),
+  reloadTipEl = $('reload-tip'), toastEl = $('toast'),
+  touchUiEl = $('touch-ui'), joyBaseEl = $('joy-base'), joyKnobEl = $('joy-knob'),
+  btnMuteEl = $('btn-mute'), envBadgeEl = $('env-badge');
+
+// ---------- Three.js core ----------
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 2.1;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xa9c6de, 55, 950); // daytime blue-grey haze (Dell: sky must be blue, not sunset)
+const camera = new THREE.PerspectiveCamera(CFG.fovNormal, window.innerWidth / window.innerHeight, 0.1, 2200);
+const camTarget = new THREE.Vector3(0, 1.6, 392);
+const cloudSprites = []; // drifting daytime clouds (animated in the main loop)
+
+// Daylight lighting (Dell: sky must be BLUE, not sunset): a high, strong
+// neutral-warm sun so the street and facades are clearly lit, plus a bright
+// blue-sky hemisphere so shadowed faces stay readable — never pitch black.
+scene.add(new THREE.HemisphereLight(0xbfd9ff, 0x9a8a76, 2.4));
+const sun = new THREE.DirectionalLight(0xfff3dd, 5.0);
+sun.position.set(-150, 380, -80);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -520; sun.shadow.camera.right = 520;
+sun.shadow.camera.top = 520; sun.shadow.camera.bottom = -520;
+sun.shadow.camera.far = 1500;
+scene.add(sun);
+// Neutral-warm bounce fill so shadow sides stay readable (no shadows, cheap).
+const fillLight = new THREE.DirectionalLight(0xfff0d8, 0.9);
+fillLight.position.set(120, 80, 120);
+scene.add(fillLight);
+// Cool sky bounce from the opposite side — daylight is bright sun + blue
+// sky fill; lifts shadowed faces with a touch of blue contrast.
+const skyFill = new THREE.DirectionalLight(0xa8b8d8, 0.5);
+skyFill.position.set(140, 110, 140);
+scene.add(skyFill);
+const muzzleLight = new THREE.PointLight(0xffc266, 0, 18, 2);
+scene.add(muzzleLight);
+// Soft fill light that follows the soldier so the hero stays readable
+// against the bright streets (does not affect gameplay).
+const heroLight = new THREE.PointLight(0xfff0d8, 14, 16, 1.8);
+scene.add(heroLight);
+
+// Soft round puff texture (shared by daytime clouds).
+function makeGlowPuffTexture() {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
+  const g = cv.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+  gr.addColorStop(0, 'rgba(255,255,255,0.9)');
+  gr.addColorStop(0.55, 'rgba(255,255,255,0.4)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(cv);
+}
+
+// Daytime blue sky dome: deep blue zenith -> light blue horizon (Dell:
+// the purple-orange sunset sky must go — bright blue daytime sky instead),
+// plus a bright sun disc high in the sky and drifting white clouds.
+(function buildSky() {
+  const cv = document.createElement('canvas'); cv.width = 4; cv.height = 512;
+  const g = cv.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0.0, '#1e5fa8'); grad.addColorStop(0.30, '#3f83cc');
+  grad.addColorStop(0.44, '#6aa8e0'); grad.addColorStop(0.50, '#8fc3ec');
+  grad.addColorStop(0.55, '#a9d2f2'); grad.addColorStop(0.60, '#bcdcf5');
+  grad.addColorStop(0.68, '#8fb8dd'); grad.addColorStop(0.80, '#6d9ecb');
+  grad.addColorStop(1.0, '#4a7cab');
+  g.fillStyle = grad; g.fillRect(0, 0, 4, 512);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(1600, 24, 16),
+    new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false }));
+  scene.add(dome);
+  // Bright sun disc high in the sky, in the sun's direction.
+  const gc = document.createElement('canvas'); gc.width = 256; gc.height = 256;
+  const gg = gc.getContext('2d');
+  const gr = gg.createRadialGradient(128, 128, 4, 128, 128, 128);
+  gr.addColorStop(0, 'rgba(255,252,240,1)');
+  gr.addColorStop(0.25, 'rgba(255,244,210,0.9)');
+  gr.addColorStop(0.6, 'rgba(255,238,190,0.25)');
+  gr.addColorStop(1, 'rgba(255,235,180,0)');
+  gg.fillStyle = gr; gg.fillRect(0, 0, 256, 256);
+  const glowTex = new THREE.CanvasTexture(gc);
+  glowTex.colorSpace = THREE.SRGBColorSpace;
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex, transparent: true, depthWrite: false, fog: false,
+    blending: THREE.AdditiveBlending, opacity: 0.9 }));
+  glow.position.set(-500, 1280, -270);
+  glow.scale.set(300, 300, 1);
+  scene.add(glow);
+  // Daytime clouds: white masses in the blue sky.
+  const puffTex = makeGlowPuffTexture();
+  const crnd = mulberry32(99);
+  for (let i = 0; i < 12; i++) {
+    const c = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: puffTex, transparent: true, opacity: 0.55 + crnd() * 0.25,
+      depthWrite: false, fog: false,
+      color: crnd() < 0.5 ? 0xffffff : 0xeef4fa }));
+    const ang = crnd() * Math.PI * 2, r = 700 + crnd() * 600;
+    c.position.set(Math.cos(ang) * r, 180 + crnd() * 220, Math.sin(ang) * r);
+    c.scale.set(260 + crnd() * 260, 60 + crnd() * 90, 1);
+    c.userData.drift = (crnd() - 0.5) * 3;
+    scene.add(c);
+    cloudSprites.push(c);
+  }
+  // A few bright white clouds high near the sun.
+  for (let i = 0; i < 3; i++) {
+    const c = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: puffTex, transparent: true, opacity: 0.85, depthWrite: false, fog: false,
+      color: 0xffffff }));
+    c.position.set(-550 - i * 110, 1050 + i * 35, -300 - i * 60);
+    c.scale.set(300 + i * 60, 65, 1);
+    c.userData.drift = (crnd() - 0.5) * 2;
+    scene.add(c);
+    cloudSprites.push(c);
+  }
+})();
+
+// ---------- Collision (ONE list for player AND enemies — same rules) ----------
+const PLAYER_R = 0.65;
+const obstacles = [];      // {kind:'box'|'circle', cx,cz,hx,hz | x,z,r}
+const viewBlockers = [];   // {kind:'box'|'cyl', ...} — only tall solid things block the camera
+function obstacleAt(x, z) {
+  for (const o of obstacles) {
+    if (o.kind === 'box') {
+      if (Math.abs(x - o.cx) < o.hx && Math.abs(z - o.cz) < o.hz) return o;
+    } else if (Math.hypot(x - o.x, z - o.z) < o.r) return o;
+  }
+  return null;
+}
+function blockedAt(x, z) { return !!obstacleAt(x, z); }
+function inBounds(x, z, half) {
+  return Math.abs(x) <= half && Math.abs(z) <= half;
+}
+// Slide around a circular obstacle (SNIPPETS.md pattern, verbatim logic).
+function trySlide(fromX, fromZ, mx, mz, speed, half) {
+  const b = obstacleAt(fromX + mx * speed, fromZ + mz * speed);
+  if (!b || b.kind !== 'circle') return null;
+  let tx = -(fromZ - b.z), tz = (fromX - b.x);
+  const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+  if (tx * mx + tz * mz < 0) { tx = -tx; tz = -tz; }
+  const along = mx * tx + mz * tz;
+  if (along <= 0.05) return null;
+  const sx = fromX + tx * along * speed, sz = fromZ + tz * along * speed;
+  if (inBounds(sx, sz, half) && !blockedAt(sx, sz)) return [sx, sz];
+  return null;
+}
+// Segment vs box / cylinder (camera line-of-sight, SNIPPETS.md pattern).
+function segHitsBox(p0, p1, b) {
+  let tmin = 0, tmax = 1;
+  const mins = [b.cx - b.hx, b.cy - b.hy, b.cz - b.hz], maxs = [b.cx + b.hx, b.cy + b.hy, b.cz + b.hz];
+  const p0a = [p0.x, p0.y, p0.z], da = [p1.x - p0.x, p1.y - p0.y, p1.z - p0.z];
+  for (let i = 0; i < 3; i++) {
+    if (Math.abs(da[i]) < 1e-9) { if (p0a[i] < mins[i] || p0a[i] > maxs[i]) return false; }
+    else {
+      let t1 = (mins[i] - p0a[i]) / da[i], t2 = (maxs[i] - p0a[i]) / da[i];
+      if (t1 > t2) { const t = t1; t1 = t2; t2 = t; }
+      tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+      if (tmin > tmax) return false;
+    }
+  }
+  return true;
+}
+function segHitsCyl(p0, p1, c) {
+  const dx = p1.x - p0.x, dz = p1.z - p0.z;
+  const fx = p0.x - c.x, fz = p0.z - c.z;
+  const a = dx * dx + dz * dz;
+  if (a < 1e-9) return Math.hypot(fx, fz) < c.r && p0.y > c.y0 && p0.y < c.y1;
+  let t = -(fx * dx + fz * dz) / a; t = Math.max(0, Math.min(1, t));
+  const cx = p0.x + dx * t, cz = p0.z + dz * t;
+  if (Math.hypot(cx - c.x, cz - c.z) >= c.r) return false;
+  const cy = p0.y + (p1.y - p0.y) * t;
+  return cy > c.y0 && cy < c.y1;
+}
+function viewBlocked(p0, p1) {
+  for (const b of viewBlockers) {
+    if (b.kind === 'box' ? segHitsBox(p0, p1, b) : segHitsCyl(p0, p1, b)) return true;
+  }
+  return false;
+}
+function keepCameraOut(p) {
+  for (const b of viewBlockers) {
+    if (b.kind === 'box') {
+      const dx = p.x - b.cx, dy = p.y - b.cy, dz = p.z - b.cz;
+      if (Math.abs(dx) < b.hx && Math.abs(dy) < b.hy && Math.abs(dz) < b.hz) {
+        const px = b.hx - Math.abs(dx), py = b.hy - Math.abs(dy), pz = b.hz - Math.abs(dz);
+        if (px <= py && px <= pz) p.x = b.cx + Math.sign(dx || 1) * (b.hx + 0.3);
+        else if (py <= pz) p.y = b.cy + Math.sign(dy || 1) * (b.hy + 0.3);
+        else p.z = b.cz + Math.sign(dz || 1) * (b.hz + 0.3);
+      }
+    } else {
+      const ddx = p.x - b.x, ddz = p.z - b.z, d = Math.hypot(ddx, ddz);
+      if (d < b.r + 0.3 && p.y > b.y0 && p.y < b.y1) {
+        const s = (b.r + 0.3) / (d || 0.001);
+        p.x = b.x + ddx * s; p.z = b.z + ddz * s;
+      }
+    }
+  }
+}
+function setCamDist(d) {
+  S.camDistTarget = Math.max(CFG.camDistMin, Math.min(CFG.camDistMax, d));
+}
+function shortestAngle(a, b) {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+// Flat city ground (both modes). The Meshy battlefield is a street block:
+// its ground is taken as flat y=0 as well — documented assumption, v1.
+function groundY(x, z) { return 0; }
+
+// ============================================================================
+// AUDIO — all synthesized with WebAudio, no audio files.
+// ============================================================================
+function initAudio() {
+  if (audioReady) return;
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = muted ? 0 : 0.5;
+    masterGain.connect(audioCtx.destination);
+    audioReady = true;
+  } catch (e) { audioReady = false; }
+}
+function tone(freq0, freq1, dur, type, vol, when) {
+  if (!audioReady || !audioCtx) return;
+  const t = audioCtx.currentTime + (when || 0);
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = type || 'square';
+  o.frequency.setValueAtTime(freq0, t);
+  if (freq1 && freq1 !== freq0) o.frequency.exponentialRampToValueAtTime(Math.max(1, freq1), t + dur);
+  g.gain.setValueAtTime(vol || 0.2, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(masterGain);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+function noiseBurst(dur, vol, filterFreq) {
+  if (!audioReady || !audioCtx) return;
+  const len = Math.floor(audioCtx.sampleRate * dur);
+  const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const src = audioCtx.createBufferSource(); src.buffer = buf;
+  const f = audioCtx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = filterFreq || 1800;
+  const g = audioCtx.createGain(); g.gain.value = vol || 0.5;
+  src.connect(f); f.connect(g); g.connect(masterGain);
+  src.start();
+}
+function sfxShot() { noiseBurst(0.12, 0.6, 2400); tone(160, 55, 0.1, 'sawtooth', 0.35); }
+function sfxEnemyShot() { noiseBurst(0.09, 0.16, 1200); }
+function sfxReload() { tone(1200, 1200, 0.05, 'square', 0.14); tone(900, 900, 0.05, 'square', 0.14, 0.28); tone(1400, 1400, 0.06, 'square', 0.16, 0.55); }
+function sfxHit() { tone(2200, 1800, 0.06, 'sine', 0.22); }
+function sfxKill() { tone(520, 180, 0.3, 'triangle', 0.25); }
+function sfxHurt() { tone(220, 90, 0.18, 'sawtooth', 0.3); }
+function sfxWin() { [523, 659, 784, 1046].forEach((f, i) => tone(f, f, 0.22, 'triangle', 0.22, i * 0.14)); }
+function sfxLose() { [392, 330, 262, 196].forEach((f, i) => tone(f, f, 0.25, 'triangle', 0.2, i * 0.16)); }
+function setMuted(m) {
+  muted = m;
+  if (masterGain) masterGain.gain.value = muted ? 0 : 0.5;
+  btnMuteEl.textContent = muted ? '🔇 MUTED' : '🔊 SOUND ON';
+}
+
+// Seeded pseudo-random so the procedural city is the same every load.
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ============================================================================
+// PROCEDURAL CITY (fallback — and the playable world until/unless the Meshy
+// battlefield GLB is present). War-torn district, ~1000x1000 m, dusk.
+// ============================================================================
+const procGroup = new THREE.Group();
+scene.add(procGroup);
+const envGroup = new THREE.Group();
+envGroup.visible = false;
+scene.add(envGroup);
+
+const WORLD = { half: CFG.worldHalf, streetHalf: 6, plazaR: 26 };
+const smokeSprites = [];
+
+function makeGroundTexture() {
+  // 2048 canvas over 1000 m (~2 px/m): cracked asphalt, sidewalks, patches,
+  // tire tracks, puddles reflecting the blue sky, scorch stains.
+  // Fine markings (crosswalk stripes, lane dashes) are separate merged
+  // meshes (buildRoadMarkings) — a texture cannot draw them crisply.
+  const S = 2048;
+  const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+  const g = cv.getContext('2d');
+  const rnd = mulberry32(7);
+  const toPx = (v) => (v + 500) * 2.048;
+  const streets = [-450, -350, -250, -150, -50, 50, 150, 250, 350, 450];
+
+  // base concrete — warm light gray-brown so the street reads bright
+  // in the daylight sun (Dell: the old ground was near-black).
+  g.fillStyle = '#7d7264'; g.fillRect(0, 0, S, S);
+  // large tonal variation — city blocks weathered differently
+  for (let i = 0; i < 260; i++) {
+    const x = rnd() * S, y = rnd() * S, r = 40 + rnd() * 160;
+    const gr = g.createRadialGradient(x, y, 4, x, y, r);
+    gr.addColorStop(0, rnd() < 0.5 ? 'rgba(30,24,18,0.16)' : 'rgba(170,155,130,0.14)');
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  }
+  // aggregate noise
+  for (let i = 0; i < 26000; i++) {
+    const v = 70 + rnd() * 70;
+    g.fillStyle = `rgba(${v | 0},${(v * 0.94) | 0},${(v * 0.86) | 0},${0.15 + rnd() * 0.3})`;
+    g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 3, 1 + rnd() * 3);
+  }
+  // sidewalks (lighter concrete bands) + roads (dark asphalt)
+  for (const v of streets) {
+    g.fillStyle = '#8d8172';
+    g.fillRect(toPx(v) - 15, 0, 30, S);
+    g.fillRect(0, toPx(v) - 15, S, 30);
+    g.fillStyle = '#4d453c';
+    g.fillRect(toPx(v) - 8, 0, 16, S);
+    g.fillRect(0, toPx(v) - 8, S, 16);
+  }
+  // avenues (x=0, z=0): 12 m road + 3 m sidewalks each side
+  g.fillStyle = '#8d8172';
+  g.fillRect(toPx(0) - 19, 0, 38, S);
+  g.fillRect(0, toPx(0) - 19, S, 38);
+  g.fillStyle = '#4a4238';
+  g.fillRect(toPx(0) - 12, 0, 24, S);
+  g.fillRect(0, toPx(0) - 12, S, 24);
+  // sidewalk joints
+  g.strokeStyle = 'rgba(40,32,24,0.45)'; g.lineWidth = 1;
+  for (const v of streets) {
+    for (let p = -496; p < 500; p += 8) {
+      g.beginPath(); g.moveTo(toPx(v) - 15, toPx(p)); g.lineTo(toPx(v) - 8, toPx(p)); g.stroke();
+      g.beginPath(); g.moveTo(toPx(v) + 8, toPx(p)); g.lineTo(toPx(v) + 15, toPx(p)); g.stroke();
+    }
+  }
+  // tire tracks along both avenues (two dark wavy wheel lines each)
+  g.strokeStyle = 'rgba(20,16,12,0.3)'; g.lineWidth = 7;
+  for (const off of [-3.5, 3.5]) {
+    g.beginPath();
+    for (let y = 0; y <= S; y += 32) {
+      const x = toPx(0) + off * 2.048 + Math.sin(y * 0.004) * 3;
+      if (y === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.stroke();
+    g.beginPath();
+    for (let x = 0; x <= S; x += 32) {
+      const y = toPx(0) + off * 2.048 + Math.sin(x * 0.004) * 3;
+      if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  // asphalt repair patches (dark rectangles with seam), on roads only
+  for (let i = 0; i < 90; i++) {
+    const vertical = rnd() < 0.5; // road runs N-S (x = street) or E-W (z = street)
+    const street = rnd() < 0.25 ? 0 : streets[(rnd() * streets.length) | 0];
+    const along = (rnd() * 2 - 1) * 480;
+    const lat = (rnd() - 0.5) * 7;
+    const px = toPx(vertical ? street + lat : along);
+    const pz = toPx(vertical ? along : street + lat);
+    const w = (3 + rnd() * 7) * 2.048, h = (3 + rnd() * 7) * 2.048;
+    g.fillStyle = 'rgba(42,36,28,0.45)';
+    g.fillRect(px - w / 2, pz - h / 2, w, h);
+    g.strokeStyle = 'rgba(150,140,125,0.25)'; g.lineWidth = 1;
+    g.strokeRect(px - w / 2, pz - h / 2, w, h);
+  }
+  // puddles: water reflecting the blue sky (rim glow + glint streak)
+  for (let i = 0; i < 26; i++) {
+    const vertical = rnd() < 0.5;
+    const street = rnd() < 0.3 ? 0 : streets[(rnd() * streets.length) | 0];
+    const along = (rnd() * 2 - 1) * 460;
+    const lat = (rnd() - 0.5) * 6;
+    const px = toPx(vertical ? street + lat : along);
+    const pz = toPx(vertical ? along : street + lat);
+    const rx = (1.5 + rnd() * 3.5) * 2.048, ry = (1 + rnd() * 2) * 2.048;
+    const gr = g.createRadialGradient(px, pz, 1, px, pz, rx);
+    gr.addColorStop(0, 'rgba(90,130,170,0.85)');
+    gr.addColorStop(0.75, 'rgba(70,110,150,0.65)');
+    gr.addColorStop(1, 'rgba(120,170,220,0.0)');
+    g.fillStyle = gr;
+    g.beginPath(); g.ellipse(px, pz, rx, ry, rnd() * Math.PI, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(255,180,90,0.75)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(px - rx * 0.5, pz); g.lineTo(px + rx * 0.4, pz - ry * 0.2); g.stroke();
+  }
+  // cracks: many fine + a few wide jagged ones
+  for (let i = 0; i < 320; i++) {
+    let x = rnd() * S, y = rnd() * S;
+    g.strokeStyle = `rgba(28,22,16,${0.35 + rnd() * 0.35})`;
+    g.lineWidth = rnd() < 0.12 ? 3 : 1;
+    g.beginPath(); g.moveTo(x, y);
+    for (let j = 0; j < 5; j++) { x += (rnd() - 0.5) * 70; y += (rnd() - 0.5) * 70; g.lineTo(x, y); }
+    g.stroke();
+  }
+  // scorch + oil stains
+  for (let i = 0; i < 90; i++) {
+    const x = rnd() * S, y = rnd() * S, r = (6 + rnd() * 22) * 2.048;
+    const gr = g.createRadialGradient(x, y, 2, x, y, r);
+    gr.addColorStop(0, 'rgba(18,14,10,0.6)'); gr.addColorStop(1, 'rgba(18,14,10,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  }
+  // debris specks
+  for (let i = 0; i < 2200; i++) {
+    g.fillStyle = rnd() < 0.5 ? 'rgba(180,160,130,0.5)' : 'rgba(30,24,18,0.55)';
+    g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 3, 1 + rnd() * 3);
+  }
+  // central plaza: lighter concrete circle
+  g.fillStyle = '#7a7066';
+  g.beginPath(); g.arc(toPx(0), toPx(0), WORLD.plazaR * 5.12, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#8a8074'; g.lineWidth = 4;
+  g.beginPath(); g.arc(toPx(0), toPx(0), WORLD.plazaR * 5.12, 0, Math.PI * 2); g.stroke();
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+// Facade tile: ONE floor of a war-torn apartment block (256x128), tiled
+// across each building via geometry UVs so windows stay correctly sized on
+// any building height. 3 variants (different lit-window patterns/damage).
+// Returns { map, emissive } — the emissive canvas holds ONLY the lit
+// windows, so they glow warm at dusk without lighting the whole facade.
+function makeFacadeTile(variant) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128;
+  const ev = document.createElement('canvas'); ev.width = 256; ev.height = 128;
+  const g = cv.getContext('2d'), e = ev.getContext('2d');
+  const rnd = mulberry32(1000 + variant * 77);
+  const bases = ['#8a7a66', '#96714f', '#7d766c'];
+  g.fillStyle = bases[variant % bases.length]; g.fillRect(0, 0, 256, 128);
+  e.fillStyle = '#000'; e.fillRect(0, 0, 256, 128);
+  // concrete noise + vertical grime streaks
+  for (let i = 0; i < 900; i++) {
+    const v = 70 + rnd() * 60;
+    g.fillStyle = `rgba(${v | 0},${(v * 0.92) | 0},${(v * 0.85) | 0},${0.12 + rnd() * 0.25})`;
+    g.fillRect(rnd() * 256, rnd() * 128, 1 + rnd() * 3, 1 + rnd() * 3);
+  }
+  for (let i = 0; i < 14; i++) {
+    const x = rnd() * 256, w = 2 + rnd() * 5, len = 20 + rnd() * 60;
+    g.fillStyle = 'rgba(45,35,22,0.22)';
+    g.fillRect(x, rnd() * 40, w, len);
+  }
+  // floor band + 4 windows per floor tile
+  g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(0, 0, 256, 5);
+  g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(0, 122, 256, 6);
+  for (let i = 0; i < 4; i++) {
+    const x = 14 + i * 62, y = 26, w = 34, h = 52;
+    const r = rnd();
+    if (r < 0.22) {
+      // broken window: dark + jagged crack + missing pane (readable, not black)
+      g.fillStyle = '#1c1510'; g.fillRect(x, y, w, h);
+      g.strokeStyle = 'rgba(200,180,150,0.7)'; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(x + 4, y + 8); g.lineTo(x + w / 2, y + h / 2); g.lineTo(x + w - 5, y + 10); g.stroke();
+      g.beginPath(); g.moveTo(x + w / 2, y + 4); g.lineTo(x + w / 2, y + h - 6); g.stroke();
+    } else if (r < 0.52) {
+      // lit window: warm glass + glow on the emissive map
+      const warm = ['#ffb35c', '#ff9a3c', '#ffd27a'][(rnd() * 3) | 0];
+      g.fillStyle = warm; g.fillRect(x, y, w, h);
+      g.fillStyle = 'rgba(60,30,5,0.55)'; g.fillRect(x, y + h - 12, w, 12);
+      e.fillStyle = warm; e.fillRect(x - 1, y - 1, w + 2, h + 2);
+    } else {
+      // dark intact glass with a soft daylight reflection
+      g.fillStyle = '#3a322a'; g.fillRect(x, y, w, h);
+      g.fillStyle = 'rgba(200,220,240,0.28)'; g.fillRect(x + 3, y + 4, 6, h - 8);
+    }
+    // frame + mullion
+    g.strokeStyle = 'rgba(15,10,6,0.8)'; g.lineWidth = 2; g.strokeRect(x, y, w, h);
+    g.beginPath(); g.moveTo(x + w / 2, y); g.lineTo(x + w / 2, y + h); g.stroke();
+    // grime drip under the window
+    g.fillStyle = 'rgba(15,10,6,0.20)';
+    g.fillRect(x + 4, y + h, w - 8, 8 + rnd() * 14);
+  }
+  // damage: cracks + spall patches + rust bleed
+  for (let i = 0; i < 4 + variant; i++) {
+    let x = rnd() * 256, y = rnd() * 128;
+    g.strokeStyle = 'rgba(28,20,12,0.6)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(x, y);
+    for (let j = 0; j < 4; j++) { x += (rnd() - 0.5) * 30; y += rnd() * 22; g.lineTo(x, y); }
+    g.stroke();
+  }
+  for (let i = 0; i < 5; i++) {
+    const x = rnd() * 256, y = rnd() * 128, r = 4 + rnd() * 10;
+    g.fillStyle = 'rgba(50,38,24,0.3)';
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(122,66,26,0.5)';
+    g.fillRect(x - 1, y, 3, 10 + rnd() * 16);
+  }
+  const map = new THREE.CanvasTexture(cv);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  const emissive = new THREE.CanvasTexture(ev);
+  emissive.colorSpace = THREE.SRGBColorSpace;
+  emissive.wrapS = emissive.wrapT = THREE.RepeatWrapping;
+  return { map, emissive };
+}
+
+// Tile a box's side-face UVs so the one-floor facade tile repeats every
+// tileW metres horizontally and tileH metres vertically (windows stay
+// correctly sized on any building). BoxGeometry UV order: +x, -x, +y, -y,
+// +z, -z (4 verts each).
+function tileBoxUVs(geo, w, h, d, tileW, tileH) {
+  const uv = geo.attributes.uv;
+  const faces = [
+    { u: d / tileW, v: h / tileH }, // +x
+    { u: d / tileW, v: h / tileH }, // -x
+    { u: 1, v: 1 },                 // +y roof (own material)
+    { u: 1, v: 1 },                 // -y bottom
+    { u: w / tileW, v: h / tileH }, // +z
+    { u: w / tileW, v: h / tileH }, // -z
+  ];
+  for (let f = 0; f < 6; f++) {
+    for (let i = 0; i < 4; i++) {
+      const idx = f * 4 + i;
+      uv.setXY(idx, uv.getX(idx) * faces[f].u, uv.getY(idx) * faces[f].v);
+    }
+  }
+  uv.needsUpdate = true;
+}
+
+// Apply rotation (Euler) then translation to a geometry, in place.
+function xformGeo(geo, x, y, z, ry, rx, rz) {
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx || 0, ry || 0, rz || 0));
+  m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1));
+  geo.applyMatrix4(m);
+  return geo;
+}
+
+function addBoxObstacle(cx, cz, hx, hz, height) {
+  obstacles.push({ kind: 'box', cx, cz, hx: hx + PLAYER_R, hz: hz + PLAYER_R });
+  if (height > 3) {
+    viewBlockers.push({ kind: 'box', cx, cy: height / 2, cz, hx, hy: height / 2, hz });
+  }
+}
+function addCircleObstacle(x, z, r, height) {
+  obstacles.push({ kind: 'circle', x, z, r: r + PLAYER_R });
+  if (height > 3) viewBlockers.push({ kind: 'cyl', x, z, r, y0: 0, y1: height });
+}
+
+function buildProceduralCity() {
+  const rnd = mulberry32(20261207);
+  const spawnZ = WORLD.half * 0.8; // player spawn is (0, spawnZ) — keep it clear
+  // Ground
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(1000, 1000),
+    new THREE.MeshStandardMaterial({ map: makeGroundTexture(), roughness: 0.95, metalness: 0 }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  procGroup.add(ground);
+
+  // Facade tiles: 3 variants x 2 tints = 6 shared materials. Windows stay
+  // correctly sized on any building because the tile is UV-tiled per box.
+  const facadeMats = [];
+  for (let v = 0; v < 3; v++) {
+    const t = makeFacadeTile(v);
+    facadeMats.push(new THREE.MeshStandardMaterial({
+      map: t.map, emissiveMap: t.emissive, emissive: 0xff9a3c,
+      emissiveIntensity: 0.35, roughness: 0.92 }));
+    facadeMats.push(new THREE.MeshStandardMaterial({
+      map: t.map, emissiveMap: t.emissive, emissive: 0xff9a3c,
+      emissiveIntensity: 0.35, roughness: 0.92, color: 0xcbb59f }));
+  }
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x4a4034, roughness: 1 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x453b30, roughness: 1 });
+
+  // Buildings: blocks between the street grid. Streets at x/z = -450..450
+  // step 100 (w 8) and avenues at 0 (w 12); plaza radius 26 around origin.
+  // Blocks sit every 50 m in the bands between streets, so cover stays dense
+  // across the whole 1 km map (empty lots become rubble instead).
+  const blocks = [];
+  const coords = [-475, -425, -375, -325, -275, -225, -175, -125, -75, -25, 25, 75, 125, 175, 225, 275, 325, 375, 425, 475];
+  for (const bx of coords) {
+    for (const bz of coords) {
+      if (Math.hypot(bx, bz) < 42) continue; // keep the plaza open
+      blocks.push([bx, bz]);
+    }
+  }
+  const buildingBoxes = [];
+  const rooftops = []; // water tanks / AC units / antennas, merged later
+  for (const [bx, bz] of blocks) {
+    if (rnd() < 0.30) continue; // empty lot -> rubble only
+    const w = 14 + rnd() * 12, d = 14 + rnd() * 12;
+    const damaged = rnd() < 0.45;
+    const h = damaged ? 7 + rnd() * 9 : 12 + rnd() * 18;
+    const mat = facadeMats[(rnd() * facadeMats.length) | 0];
+    const bGeo = new THREE.BoxGeometry(w, h, d);
+    tileBoxUVs(bGeo, w, h, d, 8, 3);
+    const b = new THREE.Mesh(bGeo, [mat, mat, roofMat, darkMat, mat, mat]);
+    b.position.set(bx, h / 2, bz);
+    b.castShadow = true; b.receiveShadow = true;
+    procGroup.add(b);
+    buildingBoxes.push({ cx: bx, cz: bz, hx: w / 2, hz: d / 2, h });
+    addBoxObstacle(bx, bz, w / 2, d / 2, h);
+    if (damaged) {
+      // jagged broken top: tilted slab
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.7, 1.2, d * 0.7), darkMat);
+      slab.position.set(bx + (rnd() - 0.5) * 4, h + 0.4, bz + (rnd() - 0.5) * 4);
+      slab.rotation.set((rnd() - 0.5) * 0.5, rnd() * Math.PI, (rnd() - 0.5) * 0.5);
+      slab.castShadow = true;
+      procGroup.add(slab);
+      // sheared top floor: a tilted upper storey, facade-textured
+      const topGeo = new THREE.BoxGeometry(w * 0.75, 3, d * 0.75);
+      tileBoxUVs(topGeo, w * 0.75, 3, d * 0.75, 8, 3);
+      const topFloor = new THREE.Mesh(topGeo, [mat, mat, roofMat, darkMat, mat, mat]);
+      topFloor.position.set(bx + (rnd() - 0.5) * 3, h + 1.2, bz + (rnd() - 0.5) * 3);
+      topFloor.rotation.set((rnd() - 0.5) * 0.35, rnd() * Math.PI, (rnd() - 0.5) * 0.35);
+      topFloor.castShadow = true;
+      procGroup.add(topFloor);
+      // rubble pile at the base
+      addRubble(bx + w / 2 + 2, bz + (rnd() - 0.5) * 6, 3 + rnd() * 2);
+    } else if (h >= 12) {
+      // rooftop clutter (merged into one mesh later)
+      if (rnd() < 0.4) rooftops.push({ type: 'tank', x: bx + (rnd() - 0.5) * (w / 3), z: bz + (rnd() - 0.5) * (d / 3), y: h });
+      if (rnd() < 0.5) rooftops.push({ type: 'ac', x: bx + (rnd() - 0.5) * (w / 2), z: bz + (rnd() - 0.5) * (d / 2), y: h });
+      if (rnd() < 0.3) rooftops.push({ type: 'ant', x: bx + (rnd() - 0.5) * (w / 3), z: bz + (rnd() - 0.5) * (d / 3), y: h });
+    }
+  }
+  // HERO: leaning collapsed building over the plaza ring — a whole storey
+  // sheared off and tilted toward the plaza (the reference's drama).
+  {
+    const lw = 16, lh = 13, ld = 16;
+    const leanMat = facadeMats[1];
+    const leanGeo = new THREE.BoxGeometry(lw, lh, ld);
+    tileBoxUVs(leanGeo, lw, lh, ld, 8, 3);
+    const lean = new THREE.Mesh(leanGeo, [leanMat, leanMat, roofMat, darkMat, leanMat, leanMat]);
+    lean.position.set(34, lh / 2 - 0.3, 20);
+    lean.rotation.z = 0.18; // top leans toward the plaza (-x)
+    lean.rotation.y = 0.12;
+    lean.castShadow = true; lean.receiveShadow = true;
+    procGroup.add(lean);
+    addBoxObstacle(34, 20, lw / 2, ld / 2, lh);
+    const leanSlab = new THREE.Mesh(new THREE.BoxGeometry(lw * 0.7, 1.2, ld * 0.7), darkMat);
+    leanSlab.position.set(32.6, lh + 0.6, 20);
+    leanSlab.rotation.set(0.1, 0.4, 0.35);
+    leanSlab.castShadow = true;
+    procGroup.add(leanSlab);
+    addRubble(23, 25, 3.2); // rubble spilled at its base, against the wall
+  }
+  // HERO: burnt-out bus slewed across the central avenue — the street's
+  // big landmark (solid, blocks the avenue like the reference's wreck).
+  addBurntBus(2, 150, 0.35);
+  // Rubble piles in empty lots + random street debris
+  for (let i = 0; i < 26; i++) {
+    const x = (rnd() * 2 - 1) * 470, z = (rnd() * 2 - 1) * 470;
+    if (Math.hypot(x, z) < 34) continue;
+    if (Math.hypot(x, z - spawnZ) < 14) continue; // keep the spawn clear
+    if (obstacleAt(x, z)) continue;
+    addRubble(x, z, 2.5 + rnd() * 3);
+  }
+  // Wrecked cars (solid) — faded paint colours, incl. a blue one like the
+  // reference's wreck (colour variety against the warm orange scene).
+  const carColors = [0x4a2c1c, 0x2e2a26, 0x3c342a, 0x1f1c1a, 0x2e4a5a, 0x2a5a4a];
+  for (let i = 0; i < 24; i++) {
+    const onAvenue = rnd() < 0.5;
+    const x = onAvenue ? (rnd() - 0.5) * 8 : (rnd() * 2 - 1) * 470;
+    const z = onAvenue ? (rnd() * 2 - 1) * 470 : (rnd() - 0.5) * 8;
+    if (Math.hypot(x, z) < 32 || Math.hypot(x, z - spawnZ) < 14 || obstacleAt(x, z)) continue;
+    addWreckedCar(x, z, rnd() * Math.PI * 2, carColors[i % carColors.length]);
+  }
+  // Sandbag barriers (solid) — rings around the plaza + street chokepoints
+  // across the whole map (avenues at 60 m and 250 m, both axes)
+  const sandMat = new THREE.MeshStandardMaterial({ color: 0x8a7a55, roughness: 1 });
+  for (let a = 0; a < 8; a++) {
+    const ang = (a / 8) * Math.PI * 2 + 0.4;
+    addSandbags(Math.cos(ang) * 30, Math.sin(ang) * 30, ang + Math.PI / 2, sandMat);
+  }
+  for (const [x, z, rot] of [
+    [0, 60, 0], [0, -60, 0], [60, 0, Math.PI / 2], [-60, 0, Math.PI / 2],
+    [0, 250, 0], [0, -250, 0], [250, 0, Math.PI / 2], [-250, 0, Math.PI / 2],
+  ]) {
+    addSandbags(x, z, rot, sandMat);
+  }
+  // Central plaza: broken fountain (solid) + flag pole
+  const fountain = new THREE.Mesh(new THREE.CylinderGeometry(4, 4.6, 1.4, 12), darkMat);
+  fountain.position.set(0, 0.7, 0); fountain.castShadow = true; fountain.receiveShadow = true;
+  procGroup.add(fountain);
+  addCircleObstacle(0, 0, 4.6, 1.4);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 11, 8),
+    new THREE.MeshStandardMaterial({ color: 0x777777, roughness: 0.6, metalness: 0.6 }));
+  pole.position.set(6, 5.5, -6); pole.castShadow = true;
+  procGroup.add(pole);
+  addCircleObstacle(6, -6, 0.2, 11);
+  // Tattered flag on the plaza pole — a vivid red landmark over the plaza.
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.5),
+    new THREE.MeshStandardMaterial({ map: makeFlagTexture(), side: THREE.DoubleSide, roughness: 0.9 }));
+  flag.position.set(7.3, 10.1, -6);
+  flag.rotation.y = -0.6; flag.rotation.z = -0.08;
+  procGroup.add(flag);
+  // Smoke columns over damaged buildings
+  const smokeTex = makeSmokeTexture();
+  for (let i = 0; i < 18; i++) {
+    const b = buildingBoxes[(rnd() * buildingBoxes.length) | 0];
+    if (!b) continue;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: smokeTex, transparent: true, opacity: 0.5, depthWrite: false, color: 0x6a625a }));
+    s.position.set(b.cx + (rnd() - 0.5) * 6, b.h + 4 + rnd() * 4, b.cz + (rnd() - 0.5) * 6);
+    s.scale.set(10, 16, 1);
+    s.userData.baseY = s.position.y;
+    s.userData.baseScale = [10, 16];
+    s.userData.phase = rnd() * Math.PI * 2;
+    s.userData.speed = 0.5 + rnd() * 0.5;
+    procGroup.add(s);
+    smokeSprites.push(s);
+  }
+  // A few huge black smoke columns on the horizon (the reference look).
+  for (let i = 0; i < 3; i++) {
+    const b = buildingBoxes[(rnd() * buildingBoxes.length) | 0];
+    if (!b) continue;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: smokeTex, transparent: true, opacity: 0.6, depthWrite: false, color: 0x241f1c }));
+    s.position.set(b.cx, b.h + 18, b.cz);
+    s.scale.set(26, 46, 1);
+    s.userData.baseY = s.position.y;
+    s.userData.baseScale = [26, 46];
+    s.userData.phase = rnd() * Math.PI * 2;
+    s.userData.speed = 0.25;
+    procGroup.add(s);
+    smokeSprites.push(s);
+  }
+  // Merged detail systems (one draw call each): rooftops, street lamps,
+  // concrete barriers, road markings, puddles, scattered debris.
+  buildRooftops(rooftops);
+  buildStreetLamps();
+  buildBarriers();
+  buildRoadMarkings();
+  buildPuddles();
+  buildDebrisScatter();
+}
+// Shared vertex-colored rubble material (per-chunk shades + rust rebar in
+// one merged mesh per pile, one draw call).
+const rubbleVertexMat = new THREE.MeshStandardMaterial({
+  color: 0xffffff, vertexColors: true, roughness: 1 });
+
+function addRubble(x, z, r) {
+  // One merged mesh per pile: mixed box + tetrahedron chunks with per-chunk
+  // shades, plus thin rust rebar sticks poking out (the reference look).
+  const rnd = mulberry32((x * 31 + z * 17) | 0);
+  const n = 6 + ((rnd() * 4) | 0);
+  const geos = [];
+  function paint(geo, hex, mul) {
+    if (geo.index) geo = geo.toNonIndexed();
+    const col = new THREE.Color(hex).multiplyScalar(mul);
+    const count = geo.attributes.position.count;
+    const colors = new Float32Array(count * 3);
+    for (let c = 0; c < count; c++) {
+      colors[c * 3] = col.r; colors[c * 3 + 1] = col.g; colors[c * 3 + 2] = col.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return geo;
+  }
+  for (let i = 0; i < n; i++) {
+    const s = 0.8 + rnd() * (r * 0.55);
+    let geo;
+    if (rnd() < 0.4) geo = new THREE.TetrahedronGeometry(s * 0.8);
+    else geo = new THREE.BoxGeometry(s, s * 0.6, s);
+    geo = paint(geo, 0x6a6055, 0.75 + rnd() * 0.5);
+    xformGeo(geo, (rnd() - 0.5) * r, s * 0.3, (rnd() - 0.5) * r,
+      rnd() * Math.PI, rnd() * 0.8, rnd() * 0.8);
+    geos.push(geo);
+  }
+  for (let i = 0; i < 3; i++) {
+    let geo = new THREE.CylinderGeometry(0.03, 0.03, 1.2 + rnd(), 5);
+    geo = paint(geo, 0x6a3a1a, 1);
+    xformGeo(geo, (rnd() - 0.5) * r * 0.7, 0.8, (rnd() - 0.5) * r * 0.7,
+      rnd() * Math.PI, (rnd() - 0.5) * 1.2, (rnd() - 0.5) * 1.2);
+    geos.push(geo);
+  }
+  const mesh = new THREE.Mesh(mergeGeometries(geos), rubbleVertexMat);
+  mesh.position.set(x, 0, z);
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  procGroup.add(mesh);
+  addCircleObstacle(x, z, r * 0.85, 1.6);
+}
+function addWreckedCar(x, z, rot, color) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.95, metalness: 0.15 });
+  const charMat = new THREE.MeshStandardMaterial({ color: 0x14100c, roughness: 1 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.85, 1.9), mat);
+  body.position.y = 0.62; body.castShadow = true;
+  // burnt hood / roof patch
+  const char = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.1, 1.7), charMat);
+  char.position.set(1.1, 1.08, 0);
+  // cabin, tilted as if the frame is bent
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.65, 1.65),
+    new THREE.MeshStandardMaterial({ color: 0x14100c, roughness: 0.35, metalness: 0.5 }));
+  cabin.position.set(-0.25, 1.32, 0); cabin.rotation.z = 0.06; cabin.castShadow = true;
+  // shattered side window (jagged dark glass, both sides)
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.5),
+    new THREE.MeshStandardMaterial({ color: 0x0a0c0e, roughness: 0.15, metalness: 0.6, side: THREE.DoubleSide }));
+  glass.position.set(-0.25, 1.35, 0.84);
+  g.add(body, char, cabin, glass);
+  // wheels: one randomly missing (burnt-out wrecks lose wheels)
+  const wheelG = new THREE.CylinderGeometry(0.36, 0.36, 0.25, 10);
+  const wheelM = new THREE.MeshStandardMaterial({ color: 0x0e0c0a, roughness: 1 });
+  const wheels = [[1.5, 0.95], [1.5, -0.95], [-1.5, 0.95], [-1.5, -0.95]];
+  const missing = (Math.random() * 4) | 0;
+  wheels.forEach(([wx, wz], i) => {
+    if (i === missing && Math.random() < 0.6) return;
+    const w = new THREE.Mesh(wheelG, wheelM);
+    w.rotation.x = Math.PI / 2; w.position.set(wx, 0.36, wz);
+    g.add(w);
+  });
+  // bent antenna
+  const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 5), charMat);
+  ant.position.set(-1.9, 1.6, -0.6); ant.rotation.z = 0.5;
+  g.add(ant);
+  g.position.set(x, 0, z);
+  g.rotation.y = rot;
+  g.rotation.z = (Math.random() - 0.5) * 0.14; // burnt-out tilt
+  procGroup.add(g);
+  addCircleObstacle(x, z, 2.6, 1.6);
+}
+function addSandbags(x, z, rot, mat) {
+  // Rounded stacked bags (squashed spheres, staggered rows) — reads as
+  // sandbags, not boxes. One merged mesh per barrier.
+  const rnd = mulberry32((x * 13 + z * 7) | 0);
+  const geos = [];
+  for (let j = 0; j < 3; j++) {
+    const n = 5 - (j % 2); // stagger rows
+    for (let i = 0; i < n; i++) {
+      const geo = new THREE.SphereGeometry(0.5, 8, 6);
+      geo.scale(1.25, 0.5, 0.85);
+      xformGeo(geo,
+        (i - n / 2 + 0.5) * 1.05 + (j % 2 ? 0.5 : 0), 0.24 + j * 0.44, (rnd() - 0.5) * 0.15,
+        (rnd() - 0.5) * 0.3, 0, 0);
+      geos.push(geo);
+    }
+  }
+  const mesh = new THREE.Mesh(mergeGeometries(geos), mat);
+  mesh.position.set(x, 0, z);
+  mesh.rotation.y = rot;
+  mesh.castShadow = true;
+  procGroup.add(mesh);
+  obstacles.push({ kind: 'box', cx: x, cz: z, hx: 2.6 + PLAYER_R, hz: 0.9 + PLAYER_R });
+}
+function addBurntBus(x, z, rot) {
+  // Burnt-out city bus slewed across the road — big, dark, scorched.
+  const g = new THREE.Group();
+  const burntMat = new THREE.MeshStandardMaterial({ color: 0x3a2c1e, roughness: 1 });
+  const scorchMat = new THREE.MeshStandardMaterial({ color: 0x241a12, roughness: 1 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x0e0c0a, roughness: 0.2, metalness: 0.5 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(10, 2.2, 2.6), burntMat);
+  body.position.y = 1.25; body.castShadow = true;
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.35, 2.4), scorchMat);
+  roof.position.y = 2.5;
+  const band = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.9, 2.64), glassMat);
+  band.position.y = 1.85;
+  g.add(body, roof, band);
+  const wheelG = new THREE.CylinderGeometry(0.5, 0.5, 0.3, 10);
+  const wheelM = new THREE.MeshStandardMaterial({ color: 0x0e0c0a, roughness: 1 });
+  for (const [wx, wz] of [[3.4, 1.25], [3.4, -1.25], [-3.4, 1.25], [-3.4, -1.25]]) {
+    const w = new THREE.Mesh(wheelG, wheelM);
+    w.rotation.x = Math.PI / 2; w.position.set(wx, 0.5, wz);
+    g.add(w);
+  }
+  g.position.set(x, 0, z);
+  g.rotation.y = rot;
+  g.rotation.z = 0.04; // burnt-out list
+  procGroup.add(g);
+  addBoxObstacle(x, z, 5.4, 3.0, 2.8);
+}
+function makeFlagTexture() {
+  // Tattered red flag with a faded yellow star (plaza landmark).
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 80;
+  const g = cv.getContext('2d');
+  const rnd = mulberry32(77);
+  g.fillStyle = '#a32a1c'; g.fillRect(0, 0, 128, 80);
+  g.fillStyle = 'rgba(230,190,60,0.9)';
+  const cx = 44, cy = 40, R = 20, r = 8;
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const ang = -Math.PI / 2 + i * Math.PI / 5;
+    const rad = i % 2 === 0 ? R : r;
+    g[i === 0 ? 'moveTo' : 'lineTo'](cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad);
+  }
+  g.closePath(); g.fill();
+  // frayed fly edge (dark notches on the right)
+  g.fillStyle = 'rgba(20,8,4,0.85)';
+  for (let y = 0; y < 80; y += 12) g.fillRect(118, y, 10, 6);
+  // grime
+  g.fillStyle = 'rgba(30,15,8,0.25)';
+  for (let i = 0; i < 24; i++) g.fillRect(rnd() * 128, rnd() * 80, 4, 2);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+function makeBannerTexture(word, bg, fg) {
+  // Vertical shop banner (TOKO / HOTEL / APOTEK) — vivid colour accents
+  // hanging from the avenue lamp arms.
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 288;
+  const g = cv.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, 128, 288);
+  g.strokeStyle = fg; g.lineWidth = 6; g.strokeRect(8, 8, 112, 272);
+  g.fillStyle = fg; g.font = 'bold 40px sans-serif'; g.textAlign = 'center';
+  const letters = word.split('');
+  const lh = 44;
+  const y0 = 144 - (letters.length * lh) / 2 + 30;
+  letters.forEach((ch, i) => g.fillText(ch, 64, y0 + i * lh));
+  g.fillStyle = 'rgba(20,10,5,0.2)';
+  for (let i = 0; i < 20; i++) g.fillRect((i * 37) % 128, (i * 53) % 288, 6, 3);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+function makeSmokeTexture() {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
+  const g = cv.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+  gr.addColorStop(0, 'rgba(200,190,175,0.85)');
+  gr.addColorStop(0.5, 'rgba(160,150,135,0.45)');
+  gr.addColorStop(1, 'rgba(120,110,100,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(cv);
+  return tex;
+}
+
+// ---------- Merged detail systems (one draw call each) ----------
+
+function buildRooftops(list) {
+  // Water tanks, AC units, antennas on intact rooftops — one merged mesh.
+  const geos = [];
+  for (const r of list) {
+    if (r.type === 'tank') {
+      geos.push(xformGeo(new THREE.CylinderGeometry(0.9, 0.9, 1.7, 10),
+        r.x, r.y + 0.85, r.z, 0, 0, 0));
+      geos.push(xformGeo(new THREE.CylinderGeometry(0.95, 0.95, 0.25, 10),
+        r.x, r.y + 1.8, r.z, 0, 0, 0));
+    } else if (r.type === 'ac') {
+      geos.push(xformGeo(new THREE.BoxGeometry(1.4, 0.7, 1.0),
+        r.x, r.y + 0.35, r.z, (Math.random() * 2) | 0 ? Math.PI / 2 : 0, 0, 0));
+    } else if (r.type === 'ant') {
+      geos.push(xformGeo(new THREE.CylinderGeometry(0.05, 0.08, 4.5, 6),
+        r.x, r.y + 2.2, r.z, 0, 0, 0));
+      geos.push(xformGeo(new THREE.BoxGeometry(1.2, 0.05, 0.05),
+        r.x, r.y + 3.6, r.z, 0, 0, 0));
+    }
+  }
+  if (!geos.length) return;
+  const mesh = new THREE.Mesh(mergeGeometries(geos),
+    new THREE.MeshStandardMaterial({ color: 0x3a332b, roughness: 0.9, metalness: 0.3 }));
+  mesh.castShadow = true;
+  procGroup.add(mesh);
+}
+
+function buildStreetLamps() {
+  // Lamp poles along both avenues (merged poles + merged lit heads).
+  // Some bent, some headless, some lit with a warm glow.
+  const rnd = mulberry32(4242);
+  const poleGeos = [], headGeos = [];
+  const glowSpots = [];
+  const lampSpots = [];
+  const bannerAnchors = []; // shop banners hung from avenue lamp arms
+  for (let v = -450; v <= 450; v += 90) {
+    lampSpots.push([8.5, v, Math.PI]); lampSpots.push([-8.5, v, 0]);
+    lampSpots.push([v, 8.5, -Math.PI / 2]); lampSpots.push([v, -8.5, Math.PI / 2]);
+  }
+  for (const [lx, lz, ry] of lampSpots) {
+    const bent = rnd() < 0.25;
+    const headless = rnd() < 0.2;
+    const lit = !headless && rnd() < 0.4;
+    const tilt = bent ? (rnd() - 0.5) * 0.35 : 0;
+    // pole + arm (local: arm reaches toward the road, +x)
+    const pole = new THREE.CylinderGeometry(0.09, 0.13, 6.5, 8);
+    xformGeo(pole, 0, 3.25, 0, 0, 0, tilt);
+    const arm = new THREE.BoxGeometry(1.7, 0.08, 0.08);
+    xformGeo(arm, 0.8, 6.45, 0, 0, 0, tilt);
+    // place + rotate the whole lamp into the world
+    const m = new THREE.Matrix4().makeRotationY(ry);
+    m.setPosition(lx, 0, lz);
+    pole.applyMatrix4(m); arm.applyMatrix4(m);
+    poleGeos.push(pole, arm);
+    if (!headless) {
+      const head = new THREE.BoxGeometry(0.7, 0.12, 0.3);
+      xformGeo(head, 0, 6.42, 0, 0, 0, tilt);
+      head.applyMatrix4(m);
+      if (lit) headGeos.push(head);
+      else poleGeos.push(head);
+      if (lit && glowSpots.length < 8) {
+        const gp = new THREE.Vector3(1.6, 6.35, 0).applyMatrix4(m);
+        glowSpots.push(gp);
+      }
+    }
+    // Shop banners hang from avenue lamp arms (vivid colour along the hero
+    // street — the reference's life). Only on avenue lamps, a few spots.
+    if (Math.abs(lx) === 8.5 && [-270, -90, 90, 270].includes(lz)) {
+      const anchor = new THREE.Vector3(1.6, 6.4, 0).applyMatrix4(m);
+      bannerAnchors.push({ pos: anchor, variant: ((lz + 450) / 90) % 3 });
+    }
+    addCircleObstacle(lx, lz, 0.35, 6.5);
+  }
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a2724, roughness: 0.8, metalness: 0.5 });
+  const poles = new THREE.Mesh(mergeGeometries(poleGeos), poleMat);
+  poles.castShadow = true;
+  procGroup.add(poles);
+  if (headGeos.length) {
+    const heads = new THREE.Mesh(mergeGeometries(headGeos),
+      new THREE.MeshStandardMaterial({ color: 0x443311, emissive: 0xffb35c, emissiveIntensity: 1.4 }));
+    procGroup.add(heads);
+    const glowTex = makeGlowPuffTexture();
+    for (const gp of glowSpots) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTex, transparent: true, opacity: 0.55, depthWrite: false,
+        color: 0xffb35c, blending: THREE.AdditiveBlending }));
+      s.position.copy(gp);
+      s.scale.set(3.5, 3.5, 1);
+      procGroup.add(s);
+    }
+  }
+  // Hanging shop banners on the avenue lamp arms (merged per variant).
+  if (bannerAnchors.length) {
+    const bannerGeos = [[], [], []];
+    for (const b of bannerAnchors) {
+      const geo = new THREE.PlaneGeometry(1.15, 2.6);
+      // NO rotateY: the banner face looks down the street (normal ±z), so
+      // walkers on the avenue read it — rotated it was edge-on, invisible.
+      geo.translate(b.pos.x, b.pos.y - 1.35, b.pos.z);
+      bannerGeos[b.variant].push(geo);
+    }
+    const bannerMats = [
+      makeBannerTexture('TOKO', '#0e6b6b', '#ffd27a'),
+      makeBannerTexture('HOTEL', '#a32a1c', '#ffd27a'),
+      makeBannerTexture('APOTEK', '#c8a020', '#1c2a1a'),
+    ].map((tex) => new THREE.MeshStandardMaterial({
+      map: tex, side: THREE.DoubleSide, roughness: 0.9 }));
+    bannerGeos.forEach((list, i) => {
+      if (!list.length) return;
+      procGroup.add(new THREE.Mesh(mergeGeometries(list), bannerMats[i]));
+    });
+  }
+}
+
+function buildBarriers() {
+  // Jersey concrete barriers at avenue chokepoints — one merged mesh.
+  const geos = [];
+  const spots = [];
+  for (const d of [-420, -260, 260, 420]) {
+    spots.push([d, 6, Math.PI / 2]); spots.push([d, -6, Math.PI / 2]);
+    spots.push([6, d, 0]); spots.push([-6, d, 0]);
+  }
+  for (const [x, z, ry] of spots) {
+    const base = new THREE.BoxGeometry(3.2, 0.7, 0.6);
+    const top = new THREE.BoxGeometry(2.9, 0.45, 0.34);
+    xformGeo(base, 0, 0.35, 0, 0, 0, 0);
+    xformGeo(top, 0, 0.92, 0, 0, 0, 0);
+    const m = new THREE.Matrix4().makeRotationY(ry);
+    m.setPosition(x, 0, z);
+    base.applyMatrix4(m); top.applyMatrix4(m);
+    geos.push(base, top);
+    const alongZ = Math.abs(Math.sin(ry)) > 0.5;
+    obstacles.push({
+      kind: 'box', cx: x, cz: z,
+      hx: (alongZ ? 0.5 : 1.7) + PLAYER_R, hz: (alongZ ? 1.7 : 0.5) + PLAYER_R,
+    });
+  }
+  const mesh = new THREE.Mesh(mergeGeometries(geos),
+    new THREE.MeshStandardMaterial({ color: 0x6a655c, roughness: 1 }));
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  procGroup.add(mesh);
+}
+
+function buildRoadMarkings() {
+  // Crisp crosswalk stripes + avenue lane dashes as merged flat meshes
+  // (the ground texture is too low-res to draw them sharply).
+  const geos = [];
+  function stripe(x, z, w, l, ry) {
+    const geo = new THREE.PlaneGeometry(w, l);
+    geo.rotateX(-Math.PI / 2);
+    const m = new THREE.Matrix4().makeRotationY(ry || 0);
+    m.setPosition(x, 0.03, z);
+    geo.applyMatrix4(m);
+    geos.push(geo);
+  }
+  const rnd = mulberry32(2027);
+  const cross = [-450, -350, -250, -150, -50, 50, 150, 250, 350, 450];
+  for (const v of cross) {
+    // crosswalk across the x=0 avenue (stripes long in Z, spaced along X)
+    for (let sx = -5.4; sx <= 5.4; sx += 1.35) {
+      if (rnd() < 0.12) continue; // worn-away stripe
+      stripe(sx, v, 0.65, 3.6, 0);
+    }
+    // crosswalk across the z=0 avenue (stripes long in X, spaced along Z)
+    for (let sz = -5.4; sz <= 5.4; sz += 1.35) {
+      if (rnd() < 0.12) continue;
+      stripe(v, sz, 0.65, 3.6, Math.PI / 2);
+    }
+  }
+  // avenue centre dashes (skip near crosswalks)
+  for (let d = -480; d <= 480; d += 24) {
+    const nearCross = cross.some((v) => Math.abs(d - v) < 7);
+    if (nearCross) continue;
+    stripe(0, d, 0.5, 6, 0);
+    stripe(d, 0, 0.5, 6, Math.PI / 2);
+  }
+  const mesh = new THREE.Mesh(mergeGeometries(geos),
+    new THREE.MeshStandardMaterial({
+      color: 0xd8d2c2, roughness: 0.85, transparent: true, opacity: 0.85,
+      polygonOffset: true, polygonOffsetFactor: -1 }));
+  mesh.receiveShadow = true;
+  procGroup.add(mesh);
+}
+
+function buildPuddles() {
+  // Glossy puddles on the roads — low roughness + high metalness catches
+  // a sharp specular glint from the high daylight sun. One merged mesh.
+  const rnd = mulberry32(5150);
+  const geos = [];
+  const streets = [-450, -350, -250, -150, -50, 50, 150, 250, 350, 450];
+  for (let i = 0; i < 14; i++) {
+    const vertical = rnd() < 0.5;
+    const street = rnd() < 0.3 ? 0 : streets[(rnd() * streets.length) | 0];
+    const along = (rnd() * 2 - 1) * 460;
+    const lat = (rnd() - 0.5) * 7;
+    const x = vertical ? street + lat : along;
+    const z = vertical ? along : street + lat;
+    if (Math.hypot(x, z) < 32) continue;
+    const geo = new THREE.CircleGeometry(1.2 + rnd() * 2.2, 12);
+    geo.rotateX(-Math.PI / 2);
+    geo.scale(1 + rnd() * 0.8, 1, 0.7 + rnd() * 0.5);
+    const m = new THREE.Matrix4().makeRotationY(rnd() * Math.PI);
+    m.setPosition(x, 0.04, z);
+    geo.applyMatrix4(m);
+    geos.push(geo);
+  }
+  if (!geos.length) return;
+  const mesh = new THREE.Mesh(mergeGeometries(geos),
+    new THREE.MeshStandardMaterial({ color: 0x4a3020, roughness: 0.06, metalness: 0.85 }));
+  mesh.receiveShadow = true;
+  procGroup.add(mesh);
+}
+
+function buildDebrisScatter() {
+  // Small rubble/debris chunks scattered along the roads — one merged mesh,
+  // vertex-colored (concrete gray, rust, brick). Non-solid (too small).
+  const rnd = mulberry32(31337);
+  const geos = [];
+  const streets = [-450, -350, -250, -150, -50, 50, 150, 250, 350, 450];
+  const shades = [0x4a4238, 0x6a3a1a, 0x5a4a3a, 0x3a332c];
+  for (let i = 0; i < 420; i++) {
+    const vertical = rnd() < 0.5;
+    const street = streets[(rnd() * streets.length) | 0];
+    const along = (rnd() * 2 - 1) * 470;
+    const x = vertical ? street + (rnd() - 0.5) * 10 : along;
+    const z = vertical ? along : street + (rnd() - 0.5) * 10;
+    if (Math.hypot(x, z) < 30) continue;
+    const s = 0.12 + rnd() * 0.45;
+    let geo = rnd() < 0.5
+      ? new THREE.BoxGeometry(s, s * 0.5, s)
+      : new THREE.TetrahedronGeometry(s * 0.7);
+    if (geo.index) geo = geo.toNonIndexed();
+    const col = new THREE.Color(shades[(rnd() * shades.length) | 0])
+      .multiplyScalar(0.6 + rnd() * 0.5);
+    const count = geo.attributes.position.count;
+    const colors = new Float32Array(count * 3);
+    for (let c = 0; c < count; c++) {
+      colors[c * 3] = col.r; colors[c * 3 + 1] = col.g; colors[c * 3 + 2] = col.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    xformGeo(geo, x, s * 0.2, z, rnd() * Math.PI, 0, 0);
+    geos.push(geo);
+  }
+  if (!geos.length) return;
+  const mesh = new THREE.Mesh(mergeGeometries(geos), rubbleVertexMat);
+  mesh.receiveShadow = true;
+  procGroup.add(mesh);
+}
+
+buildProceduralCity();
+
+// ============================================================================
+// MESHY BATTLEFIELD — try to load ../battlefield.glb; if it is there it
+// REPLACES the procedural city as the map. If it is missing/ broken the
+// game keeps the procedural city (never blocks the game on the Meshy file).
+// ============================================================================
+const ENV_URL = '../battlefield.glb';
+let envGroupRef = null;
+
+function useMeshyEnv(gltf) {
+  envGroupRef = gltf.scene;
+  // Measure the environment so the play area matches it.
+  const box = new THREE.Box3().setFromObject(envGroupRef, true);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  // Recentre the env on the origin and put its lowest point on y=0.
+  envGroupRef.position.sub(center);
+  envGroupRef.position.x = 0; envGroupRef.position.z = 0;
+  envGroupRef.position.y = -box.min.y;
+  envGroup.add(envGroupRef);
+  envGroupRef.traverse((o) => {
+    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+  });
+  // Collision from geometry: every sizable mesh becomes a box obstacle.
+  obstacles.length = 0;
+  viewBlockers.length = 0;
+  const tmp = new THREE.Box3();
+  envGroupRef.traverse((o) => {
+    if (!o.isMesh) return;
+    tmp.setFromObject(o, true);
+    const s = tmp.getSize(new THREE.Vector3());
+    const c = tmp.getCenter(new THREE.Vector3());
+    if (s.y > 1.2 && Math.max(s.x, s.z) > 1.5) {
+      obstacles.push({ kind: 'box', cx: c.x, cz: c.z, hx: s.x / 2 + PLAYER_R, hz: s.z / 2 + PLAYER_R });
+      viewBlockers.push({ kind: 'box', cx: c.x, cy: c.y, cz: c.z, hx: s.x / 2, hy: s.y / 2, hz: s.z / 2 });
+    }
+  });
+  // World bounds follow the env footprint (clamped to something playable).
+  const half = Math.max(40, Math.min(500, Math.max(size.x, size.z) / 2 - 4));
+  WORLD.half = half;
+  // Player + spawn points stay inside the new bounds.
+  S.pos.x = Math.max(-half + 8, Math.min(half - 8, S.pos.x));
+  S.pos.z = Math.max(-half + 8, Math.min(half - 8, S.pos.z));
+  S.pos.z = half * 0.8;
+  procGroup.visible = false;
+  envGroup.visible = true;
+  envMode = 'meshy';
+  envBadgeEl.textContent = 'MAP: MESHY BATTLEFIELD';
+  rebuildEnemySpawns();
+}
+function tryLoadMeshyEnv() {
+  if (envTried) return;
+  envTried = true;
+  const loader = new GLTFLoader();
+  loader.load(ENV_URL,
+    (gltf) => {
+      envLoaded = true;
+      if (!envSwapDone) { envSwapDone = true; useMeshyEnv(gltf); }
+      setLoadProgress();
+    },
+    undefined,
+    (err) => {
+      envError = err;
+      envMode = 'procedural';
+      envBadgeEl.textContent = 'MAP: PROCEDURAL CITY';
+      setLoadProgress();
+    });
+}
+
+// ============================================================================
+// SOLDIER — ./soldier.glb (single static mesh, 1.90 m, no skeleton, no anims).
+// Model forward is +X (verified by render: camera at +X sees his front).
+// The mesh is centred at its origin, feet at y=-0.95, so it is offset +0.95
+// inside the wrapper; the wrapper sits on the ground and rotates to face
+// the movement heading: rotation.y = heading - PI/2 maps local +X to heading.
+// ============================================================================
+let soldier = null;         // wrapper group (positioned on the ground)
+let soldierMesh = null;     // the GLB mesh, offset so feet are at wrapper origin
+let muzzleAnchor = null;    // Object3D at the rifle muzzle (for tracers)
+const MODEL_FWD_OFFSET = -Math.PI / 2;
+
+function loadSoldier() {
+  const loader = new GLTFLoader();
+  loader.load('./soldier.glb',
+    (gltf) => {
+      soldierMesh = gltf.scene;
+      soldierMesh.traverse((o) => {
+        if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+      });
+      soldier = new THREE.Group();
+      soldierMesh.position.y = 0.95; // feet (bbox minY -0.95) onto the wrapper origin
+      soldier.add(soldierMesh);
+      muzzleAnchor = new THREE.Object3D();
+      muzzleAnchor.position.set(0.58, 0.43, 0); // barrel tip, model-local coords
+      soldierMesh.add(muzzleAnchor);
+      soldier.position.copy(S.pos);
+      scene.add(soldier);
+      soldierLoaded = true;
+      setLoadProgress();
+    },
+    (xhr) => {
+      if (xhr.total > 0) {
+        loadFrac = Math.max(loadFrac, 0.15 + 0.8 * (xhr.loaded / xhr.total));
+        setLoadProgress();
+      }
+    },
+    (err) => { soldierError = err; setLoadProgress(); });
+}
+function setLoadProgress() {
+  const frac = soldierLoaded ? 1 : loadFrac;
+  loadBarEl.style.width = Math.round(frac * 100) + '%';
+  if (soldierError) {
+    loadTextEl.textContent = 'Could not load soldier.glb — check the file is in the game folder.';
+  } else if (soldierLoaded) {
+    loadTextEl.textContent = 'Ready. Soldier loaded' + (envMode === 'meshy' ? ' · Meshy battlefield ready.' : ' · Procedural city ready.');
+    btnStartEl.disabled = false;
+    btnStartEl.textContent = 'START MISSION';
+    loadDone = true;
+  } else {
+    loadTextEl.textContent = 'Loading soldier… ' + Math.round(frac * 100) + '%';
+  }
+}
+
+loadSoldier();
+tryLoadMeshyEnv();
+setLoadProgress();
+
+// ============================================================================
+// ENEMIES — procedural humanoids. Patrol, then engage when the player is in
+// range with a clear line of sight. Same collision rules as the player.
+// ============================================================================
+let enemySpawns = [];
+const enemies = [];
+let spawnTimer = 0;
+const enemyShootMeshes = []; // meshes the player can hit
+
+function rebuildEnemySpawns() {
+  const h = WORLD.half;
+  // 19 spawn points spread over the whole 1 km map: corners, edge midpoints,
+  // mid-ring districts and near-plaza, so the player meets enemies in every
+  // district instead of one corner.
+  enemySpawns = [
+    [0, -h + 20], [-h + 20, -h + 20], [h - 20, -h + 20],
+    [-h + 20, 0], [h - 20, 0], [-h + 20, h - 20], [h - 20, h - 20],
+    [0, h - 20],
+    [-h / 2, -h / 2], [h / 2, -h / 2], [-h / 2, h / 2], [h / 2, h / 2],
+    [0, -h / 2], [-h / 2, 0], [h / 2, 0], [0, h / 2],
+    [0, -120], [-120, -120], [120, -120],
+  ];
+}
+rebuildEnemySpawns();
+
+function makeEnemy() {
+  const g = new THREE.Group();
+  const uniform = new THREE.MeshStandardMaterial({ color: 0x33302a, roughness: 0.95 });
+  const vestMat = new THREE.MeshStandardMaterial({ color: 0x23211c, roughness: 0.95 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0x9a7a5c, roughness: 0.8 });
+  const helmetMat = new THREE.MeshStandardMaterial({ color: 0x3d4a33, roughness: 0.9 });
+  const gunMat = new THREE.MeshStandardMaterial({ color: 0x141210, roughness: 0.5, metalness: 0.4 });
+
+  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.8, 0.24), uniform);
+  legL.position.set(-0.14, 0.4, 0);
+  const legR = legL.clone(); legR.position.x = 0.14;
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.66, 0.32), uniform);
+  torso.position.y = 1.13;
+  const vest = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.44, 0.36), vestMat);
+  vest.position.y = 1.16;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.26), skinMat);
+  head.position.y = 1.62;
+  const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.32), helmetMat);
+  helmet.position.y = 1.78;
+  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.55, 0.16), uniform);
+  armL.position.set(-0.36, 1.2, 0.1); armL.rotation.x = -0.9;
+  const armR = armL.clone(); armR.position.x = 0.36;
+  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.95), gunMat);
+  gun.position.set(0.18, 1.28, 0.35);
+  g.add(legL, legR, torso, vest, head, helmet, armL, armR, gun);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
+  return { group: g, legL, legR, torso, head };
+}
+function spawnEnemy() {
+  if (S.spawned >= CFG.enemyTotal) return null;
+  // pick a spawn point at least 25 m from the player and not inside an
+  // obstacle (corner points can sit inside a building — a stuck enemy
+  // could never be killed, so the mission would be unwinnable)
+  const cands = enemySpawns.filter(([x, z]) => Math.hypot(x - S.pos.x, z - S.pos.z) > 25 && !obstacleAt(x, z));
+  const list = cands.length ? cands : enemySpawns.filter(([x, z]) => !obstacleAt(x, z));
+  const [sx, sz] = list[(Math.random() * list.length) | 0] || enemySpawns[0];
+  const parts = makeEnemy();
+  parts.group.position.set(sx, 0, sz);
+  scene.add(parts.group);
+  const e = {
+    parts, hp: CFG.enemyHP, state: 'patrol', heading: Math.random() * Math.PI * 2,
+    waypoint: null, idleUntil: 0, shootAt: 0, walkPhase: Math.random() * 6,
+    dead: false, deadAt: 0, flashAt: -99, muzzle: new THREE.Object3D(),
+  };
+  e.muzzle.position.set(0.18, 1.28, 0.85);
+  parts.group.add(e.muzzle);
+  parts.group.traverse((o) => { if (o.isMesh) { o.userData.enemy = e; enemyShootMeshes.push(o); } });
+  enemies.push(e);
+  S.spawned++;
+  return e;
+}
+function enemyLosClear(e) {
+  const p0 = new THREE.Vector3(e.parts.group.position.x, 1.5, e.parts.group.position.z);
+  const p1 = new THREE.Vector3(S.pos.x, 1.4, S.pos.z);
+  return !viewBlocked(p0, p1);
+}
+function killEnemy(e) {
+  e.dead = true; e.deadAt = S.elapsed; e.state = 'dead';
+  sfxKill();
+  S.kills++;
+  killNumEl.textContent = String(S.kills);
+  enemiesLeftEl.textContent = String(CFG.enemyTotal - S.kills);
+  showToast('ENEMY DOWN — ' + (CFG.enemyTotal - S.kills) + ' LEFT');
+  if (S.kills >= CFG.enemyTotal) endGame(true);
+}
+function removeEnemy(e) {
+  scene.remove(e.parts.group);
+  const i = enemies.indexOf(e);
+  if (i >= 0) enemies.splice(i, 1);
+  for (let j = enemyShootMeshes.length - 1; j >= 0; j--) {
+    if (enemyShootMeshes[j].userData.enemy === e) enemyShootMeshes.splice(j, 1);
+  }
+}
+function updateEnemies(dt) {
+  spawnTimer -= dt;
+  const alive = enemies.filter((e) => !e.dead).length;
+  if (spawnTimer <= 0 && alive < CFG.enemyMaxAlive && S.spawned < CFG.enemyTotal && started && !gameOver) {
+    spawnEnemy();
+    spawnTimer = 2.0;
+  }
+  for (const e of [...enemies]) {
+    const gp = e.parts.group.position;
+    if (e.dead) {
+      // fall over, then fade out
+      const t = Math.min(1, (S.elapsed - e.deadAt) / 0.4);
+      e.parts.group.rotation.x = -Math.PI / 2 * t;
+      const fade = Math.max(0, 1 - (S.elapsed - e.deadAt - 1.2) / 0.8);
+      if (S.elapsed - e.deadAt > 1.2) {
+        e.parts.group.traverse((o) => {
+          if (o.isMesh) { o.material.transparent = true; o.material.opacity = fade; }
+        });
+      }
+      if (S.elapsed - e.deadAt > 2.2) removeEnemy(e);
+      continue;
+    }
+    // hit flash decay
+    if (S.elapsed - e.flashAt < 0.12) {
+      e.parts.torso.material.emissive.setHex(0x881111);
+    } else {
+      e.parts.torso.material.emissive.setHex(0x000000);
+    }
+    const dx = S.pos.x - gp.x, dz = S.pos.z - gp.z;
+    const dist = Math.hypot(dx, dz);
+    const inRange = dist < CFG.enemyRange && !gameOver;
+    const sees = inRange && enemyLosClear(e);
+    let mx = 0, mz = 0, speed = 0;
+    if (sees) {
+      e.state = 'engage';
+      e.heading += shortestAngle(e.heading, Math.atan2(dx, dz)) * Math.min(1, dt * 8);
+      // strafe slowly, keep some distance
+      const strafe = Math.sin(S.elapsed * 0.7 + e.walkPhase) * 0.5;
+      mx = Math.cos(e.heading) * strafe; mz = -Math.sin(e.heading) * strafe;
+      speed = 1.2 * dt;
+      if (S.elapsed >= e.shootAt) {
+        e.shootAt = S.elapsed + 0.9 + Math.random() * 0.6;
+        enemyShoot(e, dist);
+      }
+    } else {
+      e.state = 'patrol';
+      if (!e.waypoint || S.elapsed > e.idleUntil) {
+        e.waypoint = [gp.x + (Math.random() * 2 - 1) * 24, gp.z + (Math.random() * 2 - 1) * 24];
+        e.idleUntil = S.elapsed + 6 + Math.random() * 4;
+      }
+      const wx = e.waypoint[0] - gp.x, wz = e.waypoint[1] - gp.z;
+      const wd = Math.hypot(wx, wz);
+      if (wd > 1.5) {
+        mx = wx / wd; mz = wz / wd;
+        speed = 3.0 * dt;
+        e.heading += shortestAngle(e.heading, Math.atan2(mx, mz)) * Math.min(1, dt * 6);
+      }
+    }
+    if (speed > 0) {
+      const half = WORLD.half;
+      const nx = gp.x + mx * speed, nz = gp.z + mz * speed;
+      const canGo = (x, z) => inBounds(x, z, half) && !blockedAt(x, z);
+      if (canGo(nx, nz)) { gp.x = nx; gp.z = nz; }
+      else {
+        const s = trySlide(gp.x, gp.z, mx, mz, speed, half);
+        if (s) { gp.x = s[0]; gp.z = s[1]; }
+        else if (canGo(nx, gp.z)) gp.x = nx;
+        else if (canGo(gp.x, nz)) gp.z = nz;
+      }
+      e.walkPhase += dt * 7;
+      e.parts.legL.rotation.x = Math.sin(e.walkPhase) * 0.5;
+      e.parts.legR.rotation.x = -Math.sin(e.walkPhase) * 0.5;
+    } else {
+      e.parts.legL.rotation.x *= 0.8;
+      e.parts.legR.rotation.x *= 0.8;
+    }
+    e.parts.group.rotation.y = e.heading;
+  }
+}
+function enemyShoot(e, dist) {
+  sfxEnemyShot();
+  const mp = new THREE.Vector3();
+  e.muzzle.getWorldPosition(mp);
+  const hitChance = dist < 15 ? 0.32 : dist < 30 ? 0.2 : 0.1;
+  if (Math.random() < hitChance) {
+    spawnTracer(mp, new THREE.Vector3(S.pos.x, 1.3, S.pos.z), 0xff5030);
+    damagePlayer(CFG.enemyDamage);
+  } else {
+    const miss = new THREE.Vector3(
+      S.pos.x + (Math.random() - 0.5) * 3, 1.2 + Math.random(), S.pos.z + (Math.random() - 0.5) * 3);
+    spawnTracer(mp, miss, 0xff5030);
+  }
+}
+function damagePlayer(dmg) {
+  if (gameOver || !started) return;
+  S.health -= dmg;
+  S.lastDamageAt = S.elapsed;
+  sfxHurt();
+  damageFlashEl.style.opacity = '1';
+  setTimeout(() => { damageFlashEl.style.opacity = '0'; }, 130);
+  if (S.health <= 0) { S.health = 0; endGame(false); }
+  updateHUD();
+}
+
+// ============================================================================
+// SHOOTING — hitscan raycast from the crosshair, tracer + muzzle flash.
+// ============================================================================
+const raycaster = new THREE.Raycaster();
+const tracers = [];
+const tracerMat = new THREE.LineBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.95 });
+function spawnTracer(from, to, color) {
+  const geo = new THREE.BufferGeometry().setFromPoints([from, to]);
+  const mat = new THREE.LineBasicMaterial({ color: color || 0xffd27a, transparent: true, opacity: 0.95 });
+  const line = new THREE.Line(geo, mat);
+  scene.add(line);
+  tracers.push({ line, life: 0.07 });
+}
+function updateTracers(dt) {
+  for (let i = tracers.length - 1; i >= 0; i--) {
+    const t = tracers[i];
+    t.life -= dt;
+    t.line.material.opacity = Math.max(0, t.life / 0.07) * 0.95;
+    if (t.life <= 0) {
+      scene.remove(t.line);
+      t.line.geometry.dispose(); t.line.material.dispose();
+      tracers.splice(i, 1);
+    }
+  }
+  muzzleLight.intensity = Math.max(0, muzzleLight.intensity - dt * 60);
+}
+function muzzleWorld(out) {
+  if (muzzleAnchor) return muzzleAnchor.getWorldPosition(out);
+  return out.set(S.pos.x, 1.4, S.pos.z);
+}
+function fire() {
+  if (!started || paused || gameOver) return;
+  if (S.reloading) return;
+  if (S.ammo <= 0) { startReload(); return; }
+  const now = S.elapsed;
+  if (now - S.lastShotAt < CFG.fireInterval) return;
+  S.lastShotAt = now;
+  S.ammo--;
+  S.shotsFired++;
+  sfxShot();
+  // muzzle flash
+  const mp = muzzleWorld(new THREE.Vector3());
+  muzzleLight.position.copy(mp);
+  muzzleLight.intensity = 4;
+  // spread: tight when scoped (tighter at 6x), wider while moving/hip-firing
+  const spread = (S.scoped ? scopeSpread() : 0.011) + (S.moving ? 0.006 : 0);
+  const dir = new THREE.Vector2((Math.random() - 0.5) * 2 * spread, (Math.random() - 0.5) * 2 * spread);
+  raycaster.setFromCamera(dir, camera);
+  raycaster.far = 400; // scoped long-range shots across the 1 km map
+  const enemyHits = raycaster.intersectObjects(enemyShootMeshes, false);
+  const worldHits = raycaster.intersectObjects([procGroup, envGroup], true);
+  const eHit = enemyHits.length ? enemyHits[0] : null;
+  const wHit = worldHits.length ? worldHits[0] : null;
+  let end;
+  if (eHit && (!wHit || eHit.distance < wHit.distance)) {
+    end = eHit.point.clone();
+    const e = eHit.object.userData.enemy;
+    if (e && !e.dead) {
+      e.hp -= 34;
+      e.flashAt = S.elapsed;
+      S.shotsHit++;
+      sfxHit();
+      showHitmarker();
+      if (e.hp <= 0) killEnemy(e);
+    }
+  } else if (wHit) {
+    end = wHit.point.clone();
+  } else {
+    end = raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, 400);
+  }
+  // Small aim assist (game feel): if the ray missed every enemy but passes
+  // within 0.7 m of a living enemy's chest inside the assist range, count
+  // the closest such enemy as hit. Scoped shots reach further (150 m at 2x,
+  // 220 m at 6x) than hip-fire (60 m). This compensates for the third-person
+  // sight line sitting above the muzzle; it never fires through walls (the
+  // world ray above already stopped at the first solid hit).
+  if (!eHit) {
+    const assistRange = S.scoped ? scopeAssistRange() : 60;
+    const chest = new THREE.Vector3(), closest = new THREE.Vector3();
+    let best = null, bestAlong = assistRange;
+    for (const e of enemies) {
+      if (e.dead) continue;
+      chest.set(e.parts.group.position.x, 1.3, e.parts.group.position.z);
+      raycaster.ray.closestPointToPoint(chest, closest);
+      const along = closest.clone().sub(raycaster.ray.origin).dot(raycaster.ray.direction);
+      if (along > 0 && along < assistRange && closest.distanceTo(chest) < 0.7 && along < bestAlong) {
+        // do not assist through a wall: the world hit must be beyond the enemy
+        if (wHit && wHit.distance < along) continue;
+        best = e; bestAlong = along;
+      }
+    }
+    if (best) {
+      end = new THREE.Vector3(best.parts.group.position.x, 1.3, best.parts.group.position.z);
+      best.hp -= 34;
+      best.flashAt = S.elapsed;
+      S.shotsHit++;
+      sfxHit();
+      showHitmarker();
+      if (best.hp <= 0) killEnemy(best);
+    }
+  }
+  spawnTracer(mp, end);
+  // small camera kick
+  S.camKick = (S.camKick || 0) + 0.012;
+  updateHUD();
+  if (S.ammo <= 0) startReload();
+}
+function startReload() {
+  if (S.reloading || S.ammo >= CFG.magSize || gameOver) return;
+  S.reloading = true;
+  S.reloadEndAt = S.elapsed + CFG.reloadTime;
+  sfxReload();
+  reloadTipEl.style.display = 'block';
+}
+function finishReload() {
+  S.reloading = false;
+  S.ammo = CFG.magSize;
+  reloadTipEl.style.display = 'none';
+  updateHUD();
+}
+
+// ============================================================================
+// PLAYER MOVEMENT + CAMERA (SNIPPETS.md patterns: camera-relative movement,
+// camera never auto-zooms — dodge swings yaw or lifts, distance is sacred).
+// PC (WASD/mouse) and mobile (joystick/touch) write the SAME S.keys /
+// S.joyX / S.joyY and the SAME orbit code.
+// ============================================================================
+const DODGE_STEPS = [0, 0.21, -0.21, 0.42, -0.42, 0.7, -0.7, 1.05, -1.05, 1.4, -1.4];
+const dodgeTry = new THREE.Vector3();
+
+function updatePlayer(dt) {
+  // input -> ix/iz (keyboard + joystick merged)
+  let ix = 0, iz = 0;
+  const k = S.keys;
+  if (k['arrowup'] || k['w']) iz += 1;
+  if (k['arrowdown'] || k['s']) iz -= 1;
+  if (k['arrowleft'] || k['a']) ix -= 1;
+  if (k['arrowright'] || k['d']) ix += 1;
+  ix += S.joyX; iz += -S.joyY;
+  const ilen = Math.hypot(ix, iz);
+  if (ilen > 1) { ix /= ilen; iz /= ilen; }
+  S.moving = ilen > 0.08;
+  S.running = !!(k['shift'] || S.runTouch);
+
+  // camera-relative movement (LUMO formula) — uses S.camYaw, never the dodge.
+  const fwdX = -Math.sin(S.camYaw), fwdZ = -Math.cos(S.camYaw);
+  const rgtX = Math.cos(S.camYaw), rgtZ = -Math.sin(S.camYaw);
+  let mx = fwdX * iz + rgtX * ix, mz = fwdZ * iz + rgtZ * ix;
+  const mlen = Math.hypot(mx, mz);
+  if (mlen > 1) { mx /= mlen; mz /= mlen; }
+
+  const speed = (S.running ? CFG.runSpeed : CFG.walkSpeed) * dt;
+  const ox = S.pos.x, oz = S.pos.z;
+  const half = WORLD.half;
+  const nx = S.pos.x + mx * speed, nz = S.pos.z + mz * speed;
+  const canGo = (x, z) => inBounds(x, z, half) && !blockedAt(x, z);
+  if (mlen > 0.01) {
+    if (canGo(nx, nz)) { S.pos.x = nx; S.pos.z = nz; }
+    else {
+      const s = trySlide(S.pos.x, S.pos.z, mx, mz, speed, half);
+      if (s) { S.pos.x = s[0]; S.pos.z = s[1]; }
+      else if (canGo(nx, S.pos.z)) S.pos.x = nx;
+      else if (canGo(S.pos.x, nz)) S.pos.z = nz;
+    }
+  }
+  // face the direction actually moved (smoothed, never snaps)
+  const ax = S.pos.x - ox, az = S.pos.z - oz;
+  if (Math.hypot(ax, az) > 0.001) {
+    S.heading += shortestAngle(S.heading, Math.atan2(ax, az)) * Math.min(1, dt * 10);
+  }
+  // while firing or scoped, face where the camera aims (standard TPS:
+  // the soldier turns to the aim direction so shots go where you look)
+  if (S.firing || S.scoped) {
+    const aimHeading = S.camYaw + Math.PI;
+    S.heading += shortestAngle(S.heading, aimHeading) * Math.min(1, dt * 12);
+  }
+  // walk bob + lean (procedural — the soldier GLB has no skeleton/anims)
+  if (S.moving) S.stepPhase += dt * (S.running ? 11 : 8);
+  const bob = S.moving ? Math.abs(Math.sin(S.stepPhase)) * 0.05 : 0;
+  if (soldier) {
+    soldier.position.set(S.pos.x, groundY(S.pos.x, S.pos.z) + bob, S.pos.z);
+    soldier.rotation.y = S.heading + MODEL_FWD_OFFSET;
+  }
+  heroLight.position.set(S.pos.x, 2.5, S.pos.z);
+  // health regen after 6 s without damage
+  if (S.elapsed - S.lastDamageAt > 6 && S.health > 0 && S.health < CFG.playerHP) {
+    S.health = Math.min(CFG.playerHP, S.health + 5 * dt);
+  }
+  // reload completion
+  if (S.reloading && S.elapsed >= S.reloadEndAt) finishReload();
+  // hold-to-fire
+  if (S.firing) fire();
+  // scope FOV (player-initiated zoom only — the camera distance never changes by itself)
+  const targetFov = S.scoped ? scopeFov() : CFG.fovNormal;
+  S.fov += (targetFov - S.fov) * Math.min(1, dt * 10);
+  if (Math.abs(camera.fov - S.fov) > 0.05) {
+    camera.fov = S.fov;
+    camera.updateProjectionMatrix();
+  }
+  crosshairEl.classList.toggle('scoped', S.scoped);
+  scopeOverlayEl.style.opacity = S.scoped ? '1' : '0';
+  updateScopeUI();
+}
+
+function updateCamera(dt) {
+  // Aim height follows the pitch: looking up raises the look target so the
+  // crosshair ray can reach distant enemies (a fixed look-at the player's
+  // chest would make every shot hit the ground ~8 m ahead).
+  const aimY = 1.6 + Math.tan(S.camPitch) * S.camDist;
+  // --- camera dodge FIRST (SNIPPETS.md): try yaw offsets, smallest first.
+  const targetPos = new THREE.Vector3(S.pos.x, aimY, S.pos.z);
+  let needDodge = null, needLift = false;
+  for (const off of DODGE_STEPS) {
+    const a = S.camYaw + off;
+    dodgeTry.set(S.pos.x + Math.sin(a) * S.camDist, S.camDist * 0.36,
+      S.pos.z + Math.cos(a) * S.camDist);
+    if (!viewBlocked(targetPos, dodgeTry)) { needDodge = off; break; }
+  }
+  if (needDodge === null) { needDodge = 0; needLift = true; }
+  S.camDodge += (needDodge - S.camDodge) * Math.min(1, dt * 4);
+  S.camLift += ((needLift ? 1 : 0) - S.camLift) * Math.min(1, dt * 4);
+  const effYaw = S.camYaw + S.camDodge;
+
+  S.camDist += (S.camDistTarget - S.camDist) * Math.min(1, dt * 6);
+  const camH = S.camDist * 0.36 + S.camLift * (10 - S.camDist * 0.36);
+  const camPos = new THREE.Vector3(
+    S.pos.x + Math.sin(effYaw) * S.camDist, camH,
+    S.pos.z + Math.cos(effYaw) * S.camDist);
+  keepCameraOut(camPos);
+  // recoil kick (decays fast)
+  if (S.camKick) {
+    camPos.y += S.camKick;
+    S.camKick *= Math.pow(0.001, dt);
+    if (S.camKick < 0.0005) S.camKick = 0;
+  }
+  camTarget.lerp(new THREE.Vector3(S.pos.x, aimY, S.pos.z), 1 - Math.pow(0.001, dt));
+  camera.position.lerp(camPos, 1 - Math.pow(0.001, dt));
+  keepCameraOut(camera.position);
+  camera.lookAt(camTarget);
+}
+
+// Snap the camera behind the soldier instantly (used on START / reset so
+// the hero is framed immediately instead of lerping in from the title orbit).
+function snapCamera() {
+  S.camDist = S.camDistTarget;
+  const aimY = 1.6 + Math.tan(S.camPitch) * S.camDist;
+  camera.position.set(
+    S.pos.x + Math.sin(S.camYaw) * S.camDist, S.camDist * 0.36,
+    S.pos.z + Math.cos(S.camYaw) * S.camDist);
+  camTarget.set(S.pos.x, aimY, S.pos.z);
+  camera.lookAt(camTarget);
+}
+
+// ============================================================================
+// HUD + screens
+// ============================================================================
+function updateHUD() {
+  healthBarEl.style.width = Math.max(0, S.health) + '%';
+  healthBarEl.style.background = S.health > 50
+    ? 'linear-gradient(90deg,#57d977,#a8e063)'
+    : S.health > 25 ? 'linear-gradient(90deg,#ffb347,#ff7a1a)' : 'linear-gradient(90deg,#ff5030,#c81e1e)';
+  ammoCurEl.textContent = String(S.ammo);
+  enemiesLeftEl.textContent = String(CFG.enemyTotal - S.kills);
+  killNumEl.textContent = String(S.kills);
+}
+let toastTimer = null;
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.style.opacity = '1';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastEl.style.opacity = '0'; }, 2200);
+}
+function showHitmarker() {
+  hitmarkerEl.style.opacity = '1';
+  crosshairEl.classList.add('hit');
+  setTimeout(() => {
+    hitmarkerEl.style.opacity = '0';
+    crosshairEl.classList.remove('hit');
+  }, 120);
+}
+function endGame(didWin) {
+  if (gameOver) return;
+  gameOver = true;
+  won = didWin;
+  S.firing = false; S.scoped = false;
+  if (didWin) sfxWin(); else sfxLose();
+  const acc = S.shotsFired ? Math.round(100 * S.shotsHit / S.shotsFired) : 0;
+  const mins = Math.floor(S.elapsed / 60), secs = Math.floor(S.elapsed % 60);
+  endTitleEl.textContent = didWin ? 'DISTRICT SECURED' : 'K.I.A. — MISSION FAILED';
+  endTitleEl.style.color = didWin ? '#ffb347' : '#ff5030';
+  endStatsEl.innerHTML =
+    `Kills: <b>${S.kills}</b> / ${CFG.enemyTotal}<br>` +
+    `Accuracy: <b>${acc}%</b> (${S.shotsHit}/${S.shotsFired} hits)<br>` +
+    `Time: <b>${mins}:${String(secs).padStart(2, '0')}</b>`;
+  endScreenEl.classList.remove('hidden');
+  hudEl.classList.add('hidden');
+  document.exitPointerLock && document.exitPointerLock();
+}
+function resetGame() {
+  for (const e of [...enemies]) removeEnemy(e);
+  S.spawned = 0; S.kills = 0; spawnTimer = 0.5;
+  S.health = CFG.playerHP; S.ammo = CFG.magSize; S.reloading = false;
+  S.pos.set(0, 0, WORLD.half * 0.8);
+  S.heading = 0; S.camYaw = 0; S.camPitch = 0.12;
+  S.elapsed = 0; S.lastShotAt = -99; S.lastDamageAt = -99;
+  S.firing = false; S.scoped = false; S.scopeZoom = 'close'; S.shotsFired = 0; S.shotsHit = 0;
+  gameOver = false; won = false;
+  reloadTipEl.style.display = 'none';
+  endScreenEl.classList.add('hidden');
+  hudEl.classList.remove('hidden');
+  snapCamera();
+  updateHUD();
+  spawnEnemy(); spawnEnemy();
+}
+function startGame() {
+  if (!soldierLoaded || started) return;
+  initAudio();
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  started = true;
+  S.missionStartAt = S.elapsed;
+  loadingScreenEl.classList.add('hidden');
+  hudEl.classList.remove('hidden');
+  btnMuteEl.classList.remove('hidden');
+  snapCamera();
+  updateHUD();
+  spawnEnemy(); spawnEnemy();
+  showToast('ELIMINATE 10 ENEMIES — SECURE THE DISTRICT');
+}
+
+// --- scope zoom (M4 telescopic scope: 2x close + 6x long) ---
+// SCOPE toggles the scope on/off; while scoped, ZOOM cycles CLOSE <-> LONG.
+// PC and mobile call these SAME helpers — no separate mobile-only logic.
+function scopeFov() {
+  return S.scopeZoom === 'long' ? CFG.fovScopeLong : CFG.fovScopeClose;
+}
+function scopeLabel() {
+  return S.scopeZoom === 'long' ? 'SCOPE · 6×' : 'SCOPE · 2×';
+}
+function scopeSpread() {
+  return S.scopeZoom === 'long' ? 0.0008 : 0.0015;
+}
+function scopeAssistRange() {
+  return S.scopeZoom === 'long' ? 220 : 150;
+}
+function scopeSens() {
+  return S.scopeZoom === 'long' ? 0.0006 : 0.0011;
+}
+function updateScopeUI() {
+  const on = S.scoped, long = on && S.scopeZoom === 'long';
+  scopeLabelEl.textContent = scopeLabel();
+  scopeLabelEl.classList.toggle('on', on);
+  scopeOverlayEl.classList.toggle('scope-long', long);
+  crosshairEl.classList.toggle('scope-long', long);
+  btnScopeEl.classList.toggle('active', on);
+  btnZoomEl.textContent = S.scopeZoom === 'long' ? '6×' : '2×';
+  btnZoomEl.classList.toggle('active', on);
+}
+function setScoped(on) {
+  S.scoped = on;
+  updateScopeUI();
+}
+function toggleScope() {
+  setScoped(!S.scoped);
+}
+// ZOOM: while scoped, cycle 2x <-> 6x; if not scoped, scope in at 2x.
+function cycleScopeZoom() {
+  if (!S.scoped) { S.scopeZoom = 'close'; setScoped(true); }
+  else S.scopeZoom = S.scopeZoom === 'close' ? 'long' : 'close';
+  updateScopeUI();
+}
+
+// ============================================================================
+// INPUT — PC and mobile write the SAME state (S.keys / S.joyX / S.joyY /
+// S.firing / S.scoped) and drive the SAME movement + camera code.
+// ============================================================================
+const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+if (isTouch) touchUiEl.classList.add('on');
+
+window.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+  S.keys[k] = true;
+  if (k === 'r') startReload();
+  if (k === 'v') cycleScopeZoom(); // scope zoom 2x <-> 6x (scopes in at 2x if not scoped)
+  if (k === 'm') setMuted(!muted);
+  if (k === 'p' && started && !gameOver) {
+    paused = !paused;
+    pauseScreenEl.classList.toggle('hidden', !paused);
+  }
+});
+window.addEventListener('keyup', (e) => { S.keys[e.key.toLowerCase()] = false; });
+
+// --- mouse / touch on the canvas: drag to orbit, click/hold to fire,
+// right button (or pointer lock) to scope, wheel + pinch to zoom. ---
+let pointerLocked = false;
+let downAt = 0, downX = 0, downY = 0, dragging = false, potentialFire = false;
+const activePointers = new Map();
+
+document.addEventListener('pointerlockchange', () => {
+  pointerLocked = document.pointerLockElement === canvas;
+});
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (!started || paused || gameOver) return;
+  if (S.scoped) {
+    // wheel while scoped = scope zoom: scroll up -> 6x long, down -> 2x close
+    S.scopeZoom = e.deltaY < 0 ? 'long' : 'close';
+    updateScopeUI();
+  } else {
+    setCamDist(S.camDistTarget + Math.sign(e.deltaY) * 1.5);
+  }
+}, { passive: false });
+
+canvas.addEventListener('pointerdown', (e) => {
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (activePointers.size === 2) {
+    const pts = [...activePointers.values()];
+    S.pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    potentialFire = false; S.firing = false;
+    return;
+  }
+  if (!started || paused || gameOver) return;
+  if (e.pointerType === 'mouse' && e.button === 0 && !isTouch) {
+    // pointer lock gives the best aim; if it fails, drag-to-orbit still works
+    try { canvas.requestPointerLock(); } catch (err) { /* fall back to drag */ }
+  }
+  // right mouse toggles the scope on/off (same toggleScope() as the mobile
+  // SCOPE button — one code path). It never fires: potentialFire stays false.
+  if (e.button === 2) { toggleScope(); potentialFire = false; return; }
+  downAt = performance.now(); downX = e.clientX; downY = e.clientY;
+  dragging = false; potentialFire = true;
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (activePointers.has(e.pointerId)) {
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  }
+  if (activePointers.size === 2) {
+    const pts = [...activePointers.values()];
+    const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    if (S.pinchDist > 0 && Math.abs(d - S.pinchDist) > 2) {
+      setCamDist(S.camDistTarget + (S.pinchDist - d) * 0.02);
+      S.pinchDist = d;
+    }
+    return;
+  }
+  if (pointerLocked) {
+    const s = (S.scoped ? scopeSens() : 0.0022);
+    S.camYaw -= e.movementX * s;
+    S.camPitch = Math.max(-0.45, Math.min(0.55, S.camPitch - e.movementY * s));
+    return;
+  }
+  if (!potentialFire || !started) return;
+  const dx = e.clientX - downX, dy = e.clientY - downY;
+  if (Math.hypot(dx, dy) > 8) {
+    dragging = true;
+    S.firing = false;
+    const s = (S.scoped ? scopeSens() : 0.0022);
+    S.camYaw -= dx * s;
+    S.camPitch = Math.max(-0.45, Math.min(0.55, S.camPitch - dy * s));
+    downX = e.clientX; downY = e.clientY;
+  }
+});
+function endPointer(e) {
+  activePointers.delete(e.pointerId);
+  if (e.button === 2) return; // right mouse toggles scope on press; release does nothing
+  if (e.button !== 0) return;
+  const held = performance.now() - downAt;
+  if (potentialFire && !dragging && held < 400) fire(); // quick tap = one shot
+  S.firing = false; potentialFire = false; dragging = false;
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('pointerleave', (e) => { activePointers.delete(e.pointerId); });
+
+// hold-to-fire without pointer lock: LMB held still for >250 ms = auto-fire
+setInterval(() => {
+  if (potentialFire && !dragging && !pointerLocked && started && !paused && !gameOver) {
+    if (performance.now() - downAt > 250) S.firing = true;
+  }
+}, 100);
+
+// --- touch joystick (writes S.joyX / S.joyY — same axes as WASD) ---
+let joyPointerId = null;
+function joyCenter() {
+  const r = joyBaseEl.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, rad: r.width / 2 };
+}
+joyBaseEl.addEventListener('pointerdown', (e) => {
+  joyPointerId = e.pointerId;
+  joyBaseEl.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+joyBaseEl.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== joyPointerId) return;
+  const c = joyCenter();
+  let dx = e.clientX - c.x, dy = e.clientY - c.y;
+  const len = Math.hypot(dx, dy), max = c.rad;
+  if (len > max) { dx = dx / len * max; dy = dy / len * max; }
+  S.joyX = dx / max; S.joyY = dy / max;
+  joyKnobEl.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+});
+function joyEnd(e) {
+  if (e.pointerId !== joyPointerId) return;
+  joyPointerId = null;
+  S.joyX = 0; S.joyY = 0;
+  joyKnobEl.style.transform = 'translate(-50%,-50%)';
+}
+joyBaseEl.addEventListener('pointerup', joyEnd);
+joyBaseEl.addEventListener('pointercancel', joyEnd);
+
+// --- touch buttons ---
+function bindHold(el, on, off) {
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); on(); });
+  el.addEventListener('pointerup', () => off());
+  el.addEventListener('pointercancel', () => off());
+  el.addEventListener('pointerleave', () => off());
+}
+// FIRE: hold-to-fire (auto-fire while held). SCOPE: tap-to-toggle (same
+// toggleScope() the PC right mouse uses — one code path for both).
+// ZOOM: tap to cycle scope zoom 2x <-> 6x (scopes in at 2x if not scoped).
+bindHold($('btn-fire'), () => { S.firing = true; fire(); }, () => { S.firing = false; });
+$('btn-scope').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleScope(); });
+$('btn-zoom').addEventListener('pointerdown', (e) => { e.preventDefault(); cycleScopeZoom(); });
+bindHold($('btn-run'), () => { S.runTouch = true; }, () => { S.runTouch = false; });
+$('btn-reload').addEventListener('click', () => startReload());
+btnMuteEl.addEventListener('click', () => setMuted(!muted));
+
+// --- screen buttons ---
+btnStartEl.addEventListener('click', startGame);
+$('btn-restart').addEventListener('click', () => { resetGame(); });
+$('btn-resume').addEventListener('click', () => {
+  paused = false;
+  pauseScreenEl.classList.add('hidden');
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ============================================================================
+// MAIN LOOP
+// ============================================================================
+const clock = new THREE.Clock();
+let cineYaw = 0;
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (started && !paused && !gameOver) {
+    S.elapsed += dt;
+    updatePlayer(dt);
+    updateCamera(dt);
+    updateEnemies(dt);
+  } else if (!started) {
+    // slow cinematic orbit over the plaza behind the title screen
+    cineYaw += dt * 0.05;
+    camera.position.set(Math.sin(cineYaw) * 110, 40, Math.cos(cineYaw) * 110);
+    camera.lookAt(0, 5, 0);
+    if (camera.fov !== CFG.fovNormal) { camera.fov = CFG.fovNormal; camera.updateProjectionMatrix(); }
+  }
+  // smoke columns drift up and fade, then loop (per-sprite base scale)
+  for (const s of smokeSprites) {
+    s.position.y += dt * s.userData.speed;
+    const p = (s.position.y - s.userData.baseY) / 14;
+    s.material.opacity = 0.5 * (1 - p);
+    const bs = s.userData.baseScale || [10, 16];
+    s.scale.set(bs[0] + p * bs[0] * 1.4, bs[1] + p * bs[1] * 1.25, 1);
+    if (p >= 1) { s.position.y = s.userData.baseY; }
+  }
+  // daytime clouds drift slowly across the sky
+  for (const c of cloudSprites) {
+    c.position.x += c.userData.drift * dt;
+    if (c.position.x > 1400) c.position.x = -1400;
+    if (c.position.x < -1400) c.position.x = 1400;
+  }
+  updateTracers(dt);
+  renderer.render(scene, camera);
+}
+animate();
+
+// Debug / test handle (harmless in production).
+window.__fc = {
+  S, CFG, WORLD, renderer, scene,
+  startGame, resetGame, fire, spawnEnemy, enemies, snapCamera,
+  toggleScope, cycleScopeZoom, setScoped, updateScopeUI, scopeFov, scopeLabel,
+  get envMode() { return envMode; },
+  get soldierLoaded() { return soldierLoaded; },
+  get soldierError() { return soldierError; },
+  get obstacles() { return obstacles; },
+};
+</script>
+</body>
+</html>
