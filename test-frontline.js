@@ -436,6 +436,10 @@ check('enterable shells do NOT get a full-footprint box (doorway would seal shut
   src.includes('if (p.enterable) continue; // interior walls'));
 check('indoors detection (interiorAt + S.indoors, updated in updatePlayer)',
   src.includes('function interiorAt(') && src.includes('S.indoors = !S.onCar && !!interiorAt(S.pos.x, S.pos.z)'));
+check('interior walls hidden outdoors (Dell 2026-12-07: beige walls covered the Meshy facade from outside)',
+  src.includes('let interiorWallsMesh = null') &&
+  src.includes('interiorWallsMesh.visible = false; // outdoors until the player steps inside') &&
+  src.includes('if (interiorWallsMesh) interiorWallsMesh.visible = S.indoors;'));
 check('indoors camera: close over-shoulder, clamped inside the room, no dodge/lift',
   src.includes('if (S.indoors) {') && src.includes('Math.max(1.2, Math.min(2.6, tMax - 0.4))') &&
   src.includes('const look = new THREE.Vector3(S.pos.x - dx * 3, 1.4, S.pos.z - dz * 3)'));

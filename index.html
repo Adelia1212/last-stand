@@ -610,6 +610,11 @@ const APT_WALL_H = 3.1;      // apartment ground-floor wall height (>3 = viewBlo
 const HOUSE_WALL_H = 3.2;    // house interior wall height (>3 = viewBlocker)
 const WALL_T = 0.3;          // interior wall thickness
 const enterableInteriors = []; // {cx, cz, hx, hz, rot} world axis-aligned room rects
+let interiorWallsMesh = null; // merged interior walls — hidden outdoors (Dell
+// 2026-12-07: the plain beige interior walls showed THROUGH the ruined
+// Meshy facade from outside, covering the house front like a wall layer.
+// They are only needed inside the room, so they hide when the player is
+// not indoors; the Meshy exterior is what the outside should show.)
 // Rotate a local (x,z) by rotation.y (three.js convention).
 function rotXZ(x, z, rot) {
   const c = Math.cos(rot), s = Math.sin(rot);
@@ -832,10 +837,11 @@ function buildInteriors() {
     floorGeos.push(f);
   }
   if (wallGeos.length) {
-    const walls = new THREE.Mesh(mergeGeometries(wallGeos),
+    interiorWallsMesh = new THREE.Mesh(mergeGeometries(wallGeos),
       new THREE.MeshStandardMaterial({ color: 0x8a7a66, roughness: 0.95 }));
-    walls.receiveShadow = true;
-    procGroup.add(walls);
+    interiorWallsMesh.receiveShadow = true;
+    interiorWallsMesh.visible = false; // outdoors until the player steps inside
+    procGroup.add(interiorWallsMesh);
   }
   if (floorGeos.length) {
     const floors = new THREE.Mesh(mergeGeometries(floorGeos),
@@ -2523,6 +2529,9 @@ function updatePlayer(dt) {
   updateSoldierAnim();
   // indoors = standing inside an enterable room (drives the close camera)
   S.indoors = !S.onCar && !!interiorAt(S.pos.x, S.pos.z);
+  // interior walls only exist inside the room — hide them outdoors so the
+  // ruined Meshy facade is what shows from outside (see interiorWallsMesh).
+  if (interiorWallsMesh) interiorWallsMesh.visible = S.indoors;
   if (soldier && !S.onCar) {
     soldier.position.set(S.pos.x, groundY(S.pos.x, S.pos.z) + S.yOffset, S.pos.z);
     soldier.rotation.y = S.heading + MODEL_FWD_OFFSET;
