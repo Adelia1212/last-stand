@@ -546,6 +546,10 @@ check('rifle attached to the right-hand bone (loadRifle: RightHand + RIFLE_SCALE
   src.includes('RIFLE_SCALE') &&
   src.includes('muzzleAnchor.position.set(-1.21, 0.6, 0)') &&
   src.includes('hand.add(rifleMesh)'));
+check('rifle downloads in parallel with the soldier (not after it — Dell 2026-12-07: rifle appeared late)',
+  src.includes('function tryAttachRifle()') &&
+  src.includes('loadRifle(); // in parallel with the soldier') &&
+  src.includes('tryAttachRifle(); // attach now if the rifle already downloaded'));
 check('rifle always visible, always pointing forward (aim ready stance holds it across the chest, scope on top)',
   src.includes('function updateRiflePose(state)') &&
   src.includes('rifleMesh.visible = true') &&

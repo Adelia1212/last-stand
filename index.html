@@ -1763,8 +1763,13 @@ function loadSoldier() {
       // jump clip vs physics air time 2*jumpVel/gravity; reload clip vs CFG.reloadTime.
       soldierJumpScale = soldierClips['Regular_Jump'].duration / (2 * CFG.jumpVel / CFG.gravity);
       soldierReloadScale = soldierClips['Standing_Reload'].duration / CFG.reloadTime;
-      // --- Separate M4: parent to the right-hand bone (see loadRifle).
-      loadRifle();
+      // --- Separate M4: parent to the right-hand bone (see loadRifle /
+      // tryAttachRifle). Fallback muzzle anchor on the wrapper (used if
+      // the rifle never loads — firing still has a muzzle position).
+      muzzleAnchor = new THREE.Object3D();
+      muzzleAnchor.position.set(0, 1.38, 0.58);
+      soldier.add(muzzleAnchor);
+      tryAttachRifle(); // attach now if the rifle already downloaded, else when it lands
       soldierLoaded = true;
       setLoadProgress();
     },
@@ -1789,6 +1794,7 @@ function loadSoldier() {
 // ============================================================================
 let rifleMesh = null;
 let rifleLoaded = false;
+let rifleGLB = null; // rifle scene once downloaded (attached to the hand by tryAttachRifle when the soldier is ready too)
 // The Mixamo skeleton is authored in CENTIMETRES: the Armature node has
 // scale 0.01 (verified in the GLB). The skinned soldier mesh compensates
 // via inverse bind matrices, so he renders at the right height — but a
@@ -1798,16 +1804,17 @@ let rifleLoaded = false;
 // length is a real M4 0.9 m. The hand-local position is likewise in cm.
 const ARMATURE_SCALE = 0.01;
 const RIFLE_SCALE = (0.9 / 2.418) / ARMATURE_SCALE; // 37.2 — real M4 0.9 m
+// The rifle downloads IN PARALLEL with the soldier (Dell 2026-12-07: the
+// rifle appeared late because it only started downloading AFTER the 17 MB
+// soldier finished). The download starts at once; the attach waits until
+// BOTH the rifle scene and the soldier's hand bone exist, whichever
+// finishes last.
 function loadRifle() {
-  // Fallback muzzle anchor on the wrapper (used if the rifle never loads).
-  muzzleAnchor = new THREE.Object3D();
-  muzzleAnchor.position.set(0, 1.38, 0.58);
-  soldier.add(muzzleAnchor);
   const loader = new GLTFLoader();
   loader.load('./rifle.glb',
     (gltf) => {
-      rifleMesh = gltf.scene;
-      rifleMesh.traverse((o) => {
+      rifleGLB = gltf.scene;
+      rifleGLB.traverse((o) => {
         if (o.isMesh) {
           o.castShadow = true;
           const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -1823,31 +1830,39 @@ function loadRifle() {
           }
         }
       });
-      // Find the right-hand bone (GLTFLoader sanitizes ':' out of the
-      // name, so it is 'mixamorigRightHand' in the scene).
-      let hand = null;
-      soldierMesh.traverse((o) => { if (o.isBone && /RightHand$/.test(o.name)) hand = o; });
-      if (!hand) { console.warn('RIFLE: RightHand bone not found, rifle not attached'); return; }
-      rifleMesh.scale.setScalar(RIFLE_SCALE);
-      rifleMesh.rotation.y = Math.PI; // barrel (-X) -> forward (+Z) in the hand frame (verified by render: PI/2 pointed the barrel UP)
-      // Grip offset (hand-local CENTIMETRES — the skeleton is in cm): the
-      // pistol grip sits at rifle-local (~+0.15 X, ~0.15 Y); after scale
-      // (37.2) + Y-rotation (PI) it lands at hand-local (-5.6, +5.6, 0) cm,
-      // so offset the rifle the opposite way to put the grip in the palm
-      // (6 cm = 0.06 m in world). Tuned by render (see rifle-attach renders).
-      rifleMesh.position.set(6, -6, 0);
-      hand.add(rifleMesh);
-      // Muzzle anchor: move it onto the rifle at the barrel tip
-      // (rifle-local X -1.21, barrel centerline Y ~0.6).
-      soldier.remove(muzzleAnchor);
-      muzzleAnchor = new THREE.Object3D();
-      muzzleAnchor.position.set(-1.21, 0.6, 0);
-      rifleMesh.add(muzzleAnchor);
-      rifleLoaded = true;
-      updateRiflePose(soldierAnimState); // set the carry pose for the current state
+      tryAttachRifle();
     },
     undefined,
     (err) => { console.warn('RIFLE: failed to load rifle.glb', err); });
+}
+// Attach the downloaded rifle to the soldier's right hand. Called from
+// both the rifle callback and the soldier callback — whichever finishes
+// last does the attach. No-op until both sides are ready.
+function tryAttachRifle() {
+  if (rifleLoaded || !rifleGLB || !soldierMesh) return;
+  rifleMesh = rifleGLB;
+  // Find the right-hand bone (GLTFLoader sanitizes ':' out of the
+  // name, so it is 'mixamorigRightHand' in the scene).
+  let hand = null;
+  soldierMesh.traverse((o) => { if (o.isBone && /RightHand$/.test(o.name)) hand = o; });
+  if (!hand) { console.warn('RIFLE: RightHand bone not found, rifle not attached'); return; }
+  rifleMesh.scale.setScalar(RIFLE_SCALE);
+  rifleMesh.rotation.y = Math.PI; // barrel (-X) -> forward (+Z) in the hand frame (verified by render: PI/2 pointed the barrel UP)
+  // Grip offset (hand-local CENTIMETRES — the skeleton is in cm): the
+  // pistol grip sits at rifle-local (~+0.15 X, ~0.15 Y); after scale
+  // (37.2) + Y-rotation (PI) it lands at hand-local (-5.6, +5.6, 0) cm,
+  // so offset the rifle the opposite way to put the grip in the palm
+  // (6 cm = 0.06 m in world). Tuned by render (see rifle-attach renders).
+  rifleMesh.position.set(6, -6, 0);
+  hand.add(rifleMesh);
+  // Muzzle anchor: move it onto the rifle at the barrel tip
+  // (rifle-local X -1.21, barrel centerline Y ~0.6).
+  soldier.remove(muzzleAnchor);
+  muzzleAnchor = new THREE.Object3D();
+  muzzleAnchor.position.set(-1.21, 0.6, 0);
+  rifleMesh.add(muzzleAnchor);
+  rifleLoaded = true;
+  updateRiflePose(soldierAnimState); // set the carry pose for the current state
 }
 // ============================================================================
 // MESHY BUILDINGS — ./apartment.glb (12 m) + ./house.glb (3.5 m, scaled 1.5x).
@@ -2041,6 +2056,7 @@ function setLoadProgress() {
 }
 
 loadSoldier();
+loadRifle(); // in parallel with the soldier — no longer waits for the 17 MB soldier to finish first
 loadMeshyBuildings();
 loadCar();
 tryLoadMeshyEnv();
