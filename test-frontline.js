@@ -544,6 +544,13 @@ check('rifle always visible (idle is now a proper two-handed rifle hold via Stan
   src.includes('rifleMesh.visible = true') &&
   src.includes('updateRiflePose(state)') &&
   src.includes('updateRiflePose(soldierAnimState)'));
+check('loading never hangs: progress capped at 100% and a 60 s watchdog forces pending optional building/car loads to error so START enables (Dell: stuck at "Loading Meshy buildings… 106%")',
+  src.includes('Math.min(1, assetsDone()') &&
+  src.includes("setTimeout(() => {") &&
+  src.includes("if (!apartmentLoaded && !apartmentError) { apartmentError = new Error('load timeout (60 s)')") &&
+  src.includes("if (!houseLoaded && !houseError) { houseError = new Error('load timeout (60 s)')") &&
+  src.includes("if (!carLoaded && !carError) { carError = new Error('load timeout (60 s)')") &&
+  src.includes('}, 60000);'));
 check('animation state machine (updateSoldierAnim: prone > jump > reload > crouch > aim > run > walk > idle)',
   src.includes('function updateSoldierAnim()') &&
   src.includes("if (S.prone) st = 'prone'") &&
