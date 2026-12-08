@@ -83,7 +83,12 @@ check('shooting: raycast + tracer + muzzle flash', src.includes('raycaster.setFr
 check('ammo 30 + reload (R key)', src.includes('magSize: 30') && src.includes("if (k === 'r') startReload()"));
 check('scope zooms FOV (player-initiated only, 2x + 6x)',
   src.includes('fovScopeClose') && src.includes('fovScopeLong') && src.includes('fovNormal'));
-check('mission: eliminate 10, win overlay', src.includes('enemyTotal: 10') && src.includes('DISTRICT SECURED'));
+check('endless enemies (Dell 2026-12-07: no total cap, 8 alive, 1.2 s spawn, survive — game ends only on death)',
+  src.includes('enemyMaxAlive: 8') && !src.includes('enemyTotal') &&
+  src.includes('spawnTimer = 1.2; // endless: a new enemy every 1.2 s') &&
+  html.includes('MISSION: SURVIVE THE ENDLESS ASSAULT') &&
+  html.includes('ENEMIES: ∞ — THEY KEEP COMING') &&
+  src.includes("showToast('ENEMY DOWN — KILLS: ' + S.kills);"));
 check('enemies: patrol + engage + LOS', src.includes("state: 'patrol'") && src.includes("state = 'engage'") && src.includes('enemyLosClear'));
 check('WebAudio sounds, no audio files', src.includes('AudioContext') && !/\.mp3|\.wav|\.ogg/.test(src));
 check('no external CDN', !/https?:\/\/(cdn|unpkg|cdnjs)/.test(html));
