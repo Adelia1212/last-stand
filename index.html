@@ -206,7 +206,9 @@
 <div id="end-screen" class="overlay hidden">
   <div id="end-title">DISTRICT SECURED</div>
   <div id="end-stats"></div>
+  <button id="btn-continue" class="big-btn">CONTINUE</button>
   <button id="btn-restart" class="big-btn">PLAY AGAIN</button>
+  <button id="btn-menu" class="big-btn">MAIN MENU</button>
 </div>
 
 <!-- Pause -->
@@ -2768,20 +2770,50 @@ function endGame(didWin) {
     `Kills: <b>${S.kills}</b><br>` +
     `Accuracy: <b>${acc}%</b> (${S.shotsHit}/${S.shotsFired} hits)<br>` +
     `Time: <b>${mins}:${String(secs).padStart(2, '0')}</b>`;
+  // CONTINUE (respawn, keep the run) only makes sense on death — a win
+  // has nothing to continue. Endless mode only ever ends on death.
+  $('btn-continue').style.display = didWin ? 'none' : '';
   endScreenEl.classList.remove('hidden');
   hudEl.classList.add('hidden');
   document.exitPointerLock && document.exitPointerLock();
 }
-function resetGame() {
+// Clear a run's state (enemies, kills, health, position) without touching
+// the screens — shared by PLAY AGAIN and MAIN MENU.
+function clearRun() {
   for (const e of [...enemies]) removeEnemy(e);
   S.spawned = 0; S.kills = 0; spawnTimer = 0.5;
   S.health = CFG.playerHP; S.ammo = CFG.magSize; S.reloading = false;
   S.pos.set(0, 0, WORLD.half * 0.8);
   S.heading = 0; S.camYaw = 0; S.camPitch = 0;
-  resetCarToPark(); // the pickup returns to its park spot on PLAY AGAIN
+  resetCarToPark(); // the pickup returns to its park spot
   S.elapsed = 0; S.lastShotAt = -99; S.lastDamageAt = -99;
   S.firing = false; S.scoped = false; S.scopeZoom = 'close'; S.shotsFired = 0; S.shotsHit = 0;
   S.crouched = false; S.prone = false; S.jumping = false; S.vy = 0; S.yOffset = 0;
+  if (soldierMixer) { soldierAnimState = 'bind'; for (const a of Object.values(soldierActions)) a.stop(); }
+  updateStanceUI();
+  gameOver = false; won = false;
+  reloadTipEl.style.display = 'none';
+}
+function resetGame() {
+  clearRun();
+  endScreenEl.classList.add('hidden');
+  hudEl.classList.remove('hidden');
+  snapCamera();
+  updateHUD();
+  spawnEnemy(); spawnEnemy();
+}
+// CONTINUE (Dell 2026-12-07): respawn after death and keep the run going —
+// kills, accuracy and survival time are KEPT, enemies stay where they are.
+// The soldier revives at the spawn point with full health/ammo.
+function continueGame() {
+  if (!gameOver) return;
+  S.health = CFG.playerHP; S.ammo = CFG.magSize; S.reloading = false;
+  S.pos.set(0, 0, WORLD.half * 0.8);
+  S.heading = 0; S.camYaw = 0; S.camPitch = 0;
+  resetCarToPark();
+  S.crouched = false; S.prone = false; S.jumping = false; S.vy = 0; S.yOffset = 0;
+  S.firing = false; S.scoped = false;
+  S.lastDamageAt = -99;
   if (soldierMixer) { soldierAnimState = 'bind'; for (const a of Object.values(soldierActions)) a.stop(); }
   updateStanceUI();
   gameOver = false; won = false;
@@ -2790,7 +2822,22 @@ function resetGame() {
   hudEl.classList.remove('hidden');
   snapCamera();
   updateHUD();
-  spawnEnemy(); spawnEnemy();
+  showToast('BACK IN THE FIGHT — KILLS KEPT: ' + S.kills);
+}
+// MAIN MENU (Dell 2026-12-07): back to the title screen. The run is cleared
+// (like PLAY AGAIN) but the game does NOT start — START begins a fresh run.
+function goToMenu() {
+  clearRun();
+  started = false;
+  endScreenEl.classList.add('hidden');
+  hudEl.classList.add('hidden');
+  btnMuteEl.classList.add('hidden');
+  btnPauseEl.classList.add('hidden');
+  btnRecordEl.classList.add('hidden');
+  loadingScreenEl.classList.remove('hidden');
+  btnStartEl.textContent = 'START MISSION';
+  snapCamera();
+  updateHUD();
 }
 function startGame() {
   if (!assetsDone() || started) return;
@@ -3118,6 +3165,8 @@ btnRecordEl.addEventListener('click', () => { if (rec) stopRecording(); else sta
 // --- screen buttons ---
 btnStartEl.addEventListener('click', startGame);
 $('btn-restart').addEventListener('click', () => { resetGame(); });
+$('btn-continue').addEventListener('click', () => { continueGame(); });
+$('btn-menu').addEventListener('click', () => { goToMenu(); });
 // RESUME routes through togglePause() (same single code path as P / the
 // pause button) so it also re-engages pointer lock for mouse-aim.
 $('btn-resume').addEventListener('click', () => {

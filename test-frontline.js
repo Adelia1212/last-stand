@@ -89,6 +89,13 @@ check('endless enemies (Dell 2026-12-07: no total cap, 8 alive, 1.2 s spawn, sur
   html.includes('MISSION: SURVIVE THE ENDLESS ASSAULT') &&
   html.includes('ENEMIES: ∞ — THEY KEEP COMING') &&
   src.includes("showToast('ENEMY DOWN — KILLS: ' + S.kills);"));
+check('death screen options (Dell 2026-12-07: CONTINUE respawn keeps the run, PLAY AGAIN restarts, MAIN MENU to title)',
+  html.includes('id="btn-continue"') && html.includes('id="btn-menu"') && html.includes('id="btn-restart"') &&
+  src.includes('function continueGame()') && src.includes('function goToMenu()') && src.includes('function clearRun()') &&
+  src.includes("showToast('BACK IN THE FIGHT — KILLS KEPT: ' + S.kills);") &&
+  src.includes("$('btn-continue').style.display = didWin ? 'none' : '';") &&
+  src.includes("$('btn-continue').addEventListener('click'") &&
+  src.includes("$('btn-menu').addEventListener('click'"));
 check('enemies: patrol + engage + LOS', src.includes("state: 'patrol'") && src.includes("state = 'engage'") && src.includes('enemyLosClear'));
 check('WebAudio sounds, no audio files', src.includes('AudioContext') && !/\.mp3|\.wav|\.ogg/.test(src));
 check('no external CDN', !/https?:\/\/(cdn|unpkg|cdnjs)/.test(html));
