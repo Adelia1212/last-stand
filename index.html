@@ -2443,7 +2443,6 @@ function updatePlayer(dt) {
   const baseSpeed = S.prone ? CFG.proneSpeed : S.crouched ? CFG.crouchSpeed
     : (S.running ? CFG.runSpeed : CFG.walkSpeed);
   const speed = baseSpeed * dt;
-  const ox = S.pos.x, oz = S.pos.z;
   const half = WORLD.half;
   const nx = S.pos.x + mx * speed, nz = S.pos.z + mz * speed;
   const canGo = (x, z) => inBounds(x, z, half) && !blockedAt(x, z);
@@ -2475,17 +2474,17 @@ function updatePlayer(dt) {
       else if (canGo(S.pos.x, nz)) S.pos.z = nz;
     }
   }
-  // face the direction actually moved (smoothed, never snaps)
-  const ax = S.pos.x - ox, az = S.pos.z - oz;
-  if (Math.hypot(ax, az) > 0.001) {
-    S.heading += shortestAngle(S.heading, Math.atan2(ax, az)) * Math.min(1, dt * 10);
-  }
-  // while firing or scoped, face where the camera aims (standard TPS:
-  // the soldier turns to the aim direction so shots go where you look)
-  if (S.firing || S.scoped) {
-    const aimHeading = S.camYaw + Math.PI;
-    S.heading += shortestAngle(S.heading, aimHeading) * Math.min(1, dt * 12);
-  }
+  // Face the CAMERA aim direction at all times (standard TPS — Dell
+  // 2026-12-07: the aim must not be stuck to the character's back, or he
+  // has to strafe sideways to shoot an enemy in front). The soldier turns
+  // to where the camera looks, so the rifle points at the crosshair and
+  // shots go where the player looks without strafing. Movement stays
+  // camera-relative (W = forward in camera direction); strafing/backing
+  // up just plays the walk clip while facing forward, like any TPS.
+  // (The old movement-direction facing is gone — it is what glued the aim
+  // to the walk direction.)
+  const aimHeading = S.camYaw + Math.PI;
+  S.heading += shortestAngle(S.heading, aimHeading) * Math.min(1, dt * 12);
   // --- jump physics (Space): vertical velocity + gravity, land on ground.
   // The Regular_Jump clip's hips translation was stripped (see loadSoldier),
   // so the clip only moves the limbs — THIS is the jump arc.

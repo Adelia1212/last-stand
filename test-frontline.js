@@ -71,6 +71,10 @@ check('camera distance clamped (CAM_DIST_MIN/MAX)', src.includes('CFG.camDistMin
 check('camera dodge (never auto-zooms)', src.includes('DODGE_STEPS') && src.includes('camDodge'));
 check('slide-around collision (trySlide + obstacleAt)', src.includes('trySlide(') && src.includes('obstacleAt('));
 check('camera-relative movement (LUMO formula)', src.includes('-Math.sin(S.camYaw)') && src.includes('Math.cos(S.camYaw)'));
+check('soldier always faces the camera aim (aim not glued to the walk direction — Dell 2026-12-07)',
+  src.includes('const aimHeading = S.camYaw + Math.PI;') &&
+  src.includes('S.heading += shortestAngle(S.heading, aimHeading)') &&
+  !src.includes('Math.atan2(ax, az)'));
 check('soldier forward offset (rigged model faces +Z, offset 0, verified by render)',
   src.includes('const MODEL_FWD_OFFSET = 0') && src.includes('heading + MODEL_FWD_OFFSET'));
 check('mobile joystick writes same axes', src.includes('S.joyX') && src.includes('S.joyY'));
