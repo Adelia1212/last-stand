@@ -241,7 +241,7 @@ const CFG = {
   crouchSpeed: 2.75, proneSpeed: 1.65, // jongkok / tiarap crawl — slower, lower profile
   jumpVel: 8, gravity: 18, // loncat: v0 8 m/s, g 18 -> ~1.8 m high, ~0.9 s air time
   proneFrame: 3.2, // Prone_Reload frozen frame: lying flat, rifle aimed forward
-  idleFrame: 0, // Standing_Reload frozen frame for idle: standing, both hands on the rifle, barrel forward (Dell: Idle_02 does not fit a rifle soldier, so idle reuses the reload clip frozen — the reload button still plays the full clip)
+  idleFrame: 0, // Rifle_Aim_Turn_Right frozen frame for idle: upright ready stance, both hands on the rifle, barrel forward (Dell: attach the rifle in the aim pose; Idle_02 put it upside down, Standing_Reload leaned him forward)
   magSize: 30, reloadTime: 1.6, fireInterval: 0.12,
   enemyTotal: 10, enemyMaxAlive: 5, enemyHP: 100, playerHP: 100,
   enemyRange: 46, enemyDamage: 8,
@@ -1533,12 +1533,17 @@ function stripHipsTrack(clip, path) {
 // attach it when he is in the Rifle Aim Turn Right pose). The rifle is
 // hidden in idle (standing) and shown in every gun/action pose (aim /
 // walk-shoot / run / reload / crouch / prone / jump). The muzzle anchor
-// The rifle is always visible now: idle reuses Standing_Reload frozen
-// (a proper two-handed rifle hold — Dell), so there is no empty-hand
-// idle state left to hide it in. updateRiflePose stays as the single
-// place that owns rifle visibility, in case a state ever needs it hidden.
+// The rifle is always visible, always pointing forward. In idle the
+// soldier stands in the Rifle Aim Turn Right ready stance (Dell: the
+// rifle is attached in the aim pose) — upright, both hands on the
+// rifle, scope on top. Idle_02 put the rifle upside down and
+// Standing_Reload leaned him forward; the aim ready stance is the
+// only clip that is both upright and a proper two-handed rifle hold.
+// updateRiflePose stays as the single place that owns rifle visibility.
 function updateRiflePose(state) {
-  if (rifleMesh) rifleMesh.visible = true;
+  if (!rifleMesh) return;
+  rifleMesh.visible = true;
+  rifleMesh.rotation.set(0, Math.PI, 0);
 }
 // 'bind' is kept as a no-clip fallback only (used while the soldier is
 // still loading).
@@ -1658,12 +1663,15 @@ function loadSoldier() {
       stripHipsTrack(soldierClips['Standing_Reload'], 'position');
       stripHipsTrack(soldierClips['Standing_Reload'], 'quaternion');
       const mk = (name) => soldierMixer.clipAction(soldierClips[name]);
-      // IDLE = Standing_Reload frozen (Dell: Idle_02 is a generic empty-hand
-      // idle and does not fit a rifle soldier). clipAction caches by clip,
-      // so the frozen idle needs its OWN action from a CLONE of the clip;
-      // the reload action below uses the original clip and plays it fully
-      // when the player presses R / RELOAD — the button script is untouched.
-      soldierActions.idle = soldierMixer.clipAction(soldierClips['Standing_Reload'].clone());
+      // IDLE = Rifle_Aim_Turn_Right frozen at frame 0 (ready stance).
+      // clipAction caches by clip, so the frozen idle needs its OWN
+      // action from a CLONE; the aim action below uses the original
+      // clip and plays it when the player actually aims. Idle_02 put
+      // the rifle upside down and Standing_Reload leaned the soldier
+      // forward — the aim ready stance is the only clip that is both
+      // upright and a proper two-handed hold. The reload button still
+      // plays the full Standing_Reload clip untouched.
+      soldierActions.idle = soldierMixer.clipAction(soldierClips['Rifle_Aim_Turn_Right'].clone());
       soldierActions.walk = mk('Walk_Forward_While_Shooting');
       soldierActions.run = mk('Running');
       soldierActions.crouch = mk('Crouch_Walk_Left_with_Gun_inplace');

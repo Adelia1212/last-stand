@@ -507,7 +507,7 @@ check('loadSoldier loads the NEW soldier (soldier-new.glb)',
 check('AnimationMixer wired at load (mixer + clips + 8 state actions)',
   src.includes('new THREE.AnimationMixer(soldierMesh)') &&
   src.includes('soldierMixer.clipAction') &&
-  src.includes("soldierActions.idle = soldierMixer.clipAction(soldierClips['Standing_Reload'].clone())") &&
+  src.includes("soldierActions.idle = soldierMixer.clipAction(soldierClips['Rifle_Aim_Turn_Right'].clone())") &&
   src.includes("soldierActions.walk = mk('Walk_Forward_While_Shooting')") &&
   src.includes("soldierActions.run = mk('Running')") &&
   src.includes("soldierActions.crouch = mk('Crouch_Walk_Left_with_Gun_inplace')") &&
@@ -524,8 +524,9 @@ check('root motion stripped with REAL Three.js suffixes: Jump hips position + Ai
   !src.includes("stripHipsTrack(soldierClips['Regular_Jump'], 'translation')") &&
   !src.includes("stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'translation')") &&
   !src.includes("stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'rotation')"));
-check('idle reuses Standing_Reload frozen (Dell: Idle_02 does not fit a rifle soldier; idle frozen at CFG.idleFrame, reload still plays the full clip)',
+check('idle is Rifle_Aim_Turn_Right frozen at frame 0 (ready stance: upright, both hands on the rifle; Idle_02 put the rifle upside down, Standing_Reload leaned him forward)',
   src.includes('idleFrame: 0') &&
+  src.includes("soldierActions.idle = soldierMixer.clipAction(soldierClips['Rifle_Aim_Turn_Right'].clone())") &&
   src.includes("else if (state === 'idle') { next.time = CFG.idleFrame; next.paused = true; }") &&
   src.includes("for (const k of ['jump', 'reload', 'prone', 'idle'])"));
 check('stripHipsTrack matches the SANITIZED bone name (GLTFLoader strips ":" -> mixamorigHips)',
@@ -538,9 +539,10 @@ check('rifle attached to the right-hand bone (loadRifle: RightHand + RIFLE_SCALE
   src.includes('RIFLE_SCALE') &&
   src.includes('muzzleAnchor.position.set(-1.21, 0.6, 0)') &&
   src.includes('hand.add(rifleMesh)'));
-check('rifle always visible (idle is now a proper two-handed rifle hold via Standing_Reload frozen, so no empty-hand idle to hide it in)',
+check('rifle always visible, always pointing forward (aim ready stance holds it across the chest, scope on top)',
   src.includes('function updateRiflePose(state)') &&
   src.includes('rifleMesh.visible = true') &&
+  src.includes('rifleMesh.rotation.set(0, Math.PI, 0);') &&
   src.includes('updateRiflePose(state)') &&
   src.includes('updateRiflePose(soldierAnimState)'));
 check('loading never blocks on optional assets: progress capped at 100% and START enables as soon as the soldier loads (Dell: no 60 s wait, start with whatever data is there; buildings/car stream in the background)',
