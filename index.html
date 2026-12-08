@@ -1917,12 +1917,12 @@ function carCanGo(nx, nz) {
 
 // START waits for the soldier AND the Meshy assets — but a missing Meshy
 // file never blocks the game: a building/car error counts as done (its plots
-// stay empty / the car simply isn't there), only the soldier is required.
+// Only the soldier gates START (Dell: no waiting — start with whatever
+// data is there). The Meshy buildings + car keep loading in the
+// background and pop in when ready; the procedural city is already
+// built underneath, so the game is playable even if they never arrive.
 function assetsDone() {
-  return soldierLoaded
-    && (apartmentLoaded || apartmentError)
-    && (houseLoaded || houseError)
-    && (carLoaded || carError);
+  return soldierLoaded;
 }
 function setLoadProgress() {
   const frac = Math.min(1, assetsDone() ? 1 : Math.max(loadFrac,
@@ -1940,10 +1940,17 @@ function setLoadProgress() {
     loadDone = true;
   } else if (!soldierLoaded) {
     loadTextEl.textContent = 'Loading soldier… ' + Math.round(frac * 100) + '%';
-  } else if (!apartmentLoaded && !houseLoaded) {
-    loadTextEl.textContent = 'Loading Meshy buildings… ' + Math.round(frac * 100) + '%';
   } else {
-    loadTextEl.textContent = 'Loading car… ' + Math.round(frac * 100) + '%';
+    // Soldier is ready: START is already enabled (see assetsDone).
+    // Buildings/car are still streaming in the background; the text
+    // just says what's left so the player knows the city is filling in.
+    const left = [];
+    if (!apartmentLoaded && !apartmentError) left.push('apartments');
+    if (!houseLoaded && !houseError) left.push('houses');
+    if (!carLoaded && !carError) left.push('car');
+    loadTextEl.textContent = left.length
+      ? 'Ready — Meshy ' + left.join(' + ') + ' still loading in the background…'
+      : loadTextEl.textContent;
   }
 }
 
@@ -1951,24 +1958,6 @@ loadSoldier();
 loadMeshyBuildings();
 loadCar();
 tryLoadMeshyEnv();
-// Loading watchdog: the soldier is the only required asset, but
-// assetsDone() also waits for the (optional) buildings + car. A hung
-// GLTFLoader — a 38 MB apartment on a slow connection, or a parse that
-// never resolves — would otherwise leave START disabled forever with
-// the bar stuck over 100% (the soldier XHR can report loaded > total).
-// After 60 s, any optional asset still pending is treated as failed so
-// loading completes and the game starts with whatever did load (the
-// procedural city fills in for missing Meshy buildings, the car is
-// simply absent). The soldier has no timeout: if it fails, its own
-// error path already unblocks the screen with a message.
-setTimeout(() => {
-  if (loadDone) return;
-  let forced = false;
-  if (!apartmentLoaded && !apartmentError) { apartmentError = new Error('load timeout (60 s)'); forced = true; }
-  if (!houseLoaded && !houseError) { houseError = new Error('load timeout (60 s)'); forced = true; }
-  if (!carLoaded && !carError) { carError = new Error('load timeout (60 s)'); forced = true; }
-  if (forced) setLoadProgress();
-}, 60000);
 setLoadProgress();
 
 // ============================================================================

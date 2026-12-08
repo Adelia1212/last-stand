@@ -365,10 +365,9 @@ check('camera pitch down limit stays -0.45 (can still aim at ground/feet)',
 })();
 
 // 13. Meshy city + drivable car (Dell: whole city Meshy-only; GTA-style car)
-check('START gates on ALL assets (assetsDone: soldier + buildings + car)',
-  src.includes('function assetsDone()') && src.includes('soldierLoaded') &&
-  src.includes('(apartmentLoaded || apartmentError)') && src.includes('(houseLoaded || houseError)') &&
-  src.includes('(carLoaded || carError)') && src.includes('if (!assetsDone() || started) return;'));
+check('START gates on the soldier only (assetsDone: soldierLoaded; buildings/car stream in the background, Dell: no waiting)',
+  src.includes('function assetsDone()') && src.includes('return soldierLoaded;') &&
+  src.includes('if (!assetsDone() || started) return;'));
 check('missing Meshy file never blocks START (error counts as done, soldier only required)',
   src.includes('apartmentError = err; setLoadProgress()') && src.includes('carError = err; setLoadProgress()'));
 check('car loads with the other GLBs (loadCar alongside loadSoldier)',
@@ -544,13 +543,12 @@ check('rifle always visible (idle is now a proper two-handed rifle hold via Stan
   src.includes('rifleMesh.visible = true') &&
   src.includes('updateRiflePose(state)') &&
   src.includes('updateRiflePose(soldierAnimState)'));
-check('loading never hangs: progress capped at 100% and a 60 s watchdog forces pending optional building/car loads to error so START enables (Dell: stuck at "Loading Meshy buildings… 106%")',
+check('loading never blocks on optional assets: progress capped at 100% and START enables as soon as the soldier loads (Dell: no 60 s wait, start with whatever data is there; buildings/car stream in the background)',
   src.includes('Math.min(1, assetsDone()') &&
-  src.includes("setTimeout(() => {") &&
-  src.includes("if (!apartmentLoaded && !apartmentError) { apartmentError = new Error('load timeout (60 s)')") &&
-  src.includes("if (!houseLoaded && !houseError) { houseError = new Error('load timeout (60 s)')") &&
-  src.includes("if (!carLoaded && !carError) { carError = new Error('load timeout (60 s)')") &&
-  src.includes('}, 60000);'));
+  src.includes("function assetsDone() {") &&
+  src.includes('return soldierLoaded;') &&
+  !src.includes("load timeout (60 s)") &&
+  !src.includes('}, 60000);'));
 check('animation state machine (updateSoldierAnim: prone > jump > reload > crouch > aim > run > walk > idle)',
   src.includes('function updateSoldierAnim()') &&
   src.includes("if (S.prone) st = 'prone'") &&
