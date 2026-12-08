@@ -2562,7 +2562,51 @@ function aimPoint(out) {
   return out.set(S.pos.x + fx * CFG.aimFwd, aimY, S.pos.z + fz * CFG.aimFwd);
 }
 
+// --- scoped auto-aim (Dell 2026-12-07): while scoped, the camera
+// gently pulls toward the enemy nearest the crosshair (soft lock). It
+// only locks onto enemies inside a 20° cone around the crosshair and
+// inside the scope range (150 m at 2x, 220 m at 6x), and the pull is
+// strongest at the crosshair and fades to nothing at the cone edge — so
+// the camera never whips to a far-off enemy, and aiming away breaks the
+// lock. Same code path on PC and HP (it adjusts S.camYaw / S.camPitch,
+// which both platforms share). The existing fire-time bullet magnetism
+// (0.7 m near-miss counts as a hit) stays as-is; this is the AIM side.
+const _aaFwd = new THREE.Vector3(), _aaToE = new THREE.Vector3(), _aaChest = new THREE.Vector3();
+function scopedAutoAim(dt) {
+  if (!S.scoped || !started || paused || gameOver || S.indoors) return;
+  const range = scopeAssistRange();
+  _aaFwd.subVectors(camTarget, camera.position).normalize();
+  let best = null, bestAng = 0.35; // 20° cone
+  for (const e of enemies) {
+    if (e.dead) continue;
+    const dx = e.parts.group.position.x - S.pos.x, dz = e.parts.group.position.z - S.pos.z;
+    if (Math.hypot(dx, dz) > range) continue;
+    _aaChest.set(e.parts.group.position.x, 1.3, e.parts.group.position.z);
+    _aaToE.subVectors(_aaChest, camera.position).normalize();
+    const ang = _aaFwd.angleTo(_aaToE);
+    if (ang < bestAng) { best = e; bestAng = ang; }
+  }
+  if (!best) return;
+  // desired yaw (exact, from the player to the enemy) + pitch (elevation
+  // difference between the current look direction and the chest).
+  const dx = best.parts.group.position.x - S.pos.x, dz = best.parts.group.position.z - S.pos.z;
+  const wantYaw = Math.atan2(-dx, -dz);
+  let dYaw = wantYaw - S.camYaw;
+  dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw)); // wrap to [-PI, PI]
+  const curElev = Math.atan2(camTarget.y - camera.position.y,
+    Math.hypot(camTarget.x - camera.position.x, camTarget.z - camera.position.z));
+  const wantElev = Math.atan2(1.3 - camera.position.y,
+    Math.hypot(best.parts.group.position.x - camera.position.x, best.parts.group.position.z - camera.position.z));
+  const dPitch = wantElev - curElev;
+  // soft lock: pull toward the target, stronger near the crosshair.
+  const w = 1 - bestAng / 0.35;
+  const k = Math.min(1, 5 * w * dt);
+  S.camYaw += dYaw * k;
+  S.camPitch = Math.max(-0.45, Math.min(1.35, S.camPitch + dPitch * k));
+}
+
 function updateCamera(dt) {
+  scopedAutoAim(dt);
   if (S.indoors) {
     // INDOORS — close over-shoulder camera inside the room. The standard
     // path would break here: its 10 m aim point sits outside through the

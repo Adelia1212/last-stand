@@ -217,6 +217,12 @@ check('gameplay recording (Dell 2026-12-07: REC button + G key, MediaRecorder ca
   src.includes("btnRecordEl.classList.remove('hidden')"));
 check('scope spread + assist range depend on zoom level',
   src.includes('scopeSpread()') && src.includes('scopeAssistRange()') && src.includes('scopeSens()'));
+check('scoped auto-aim (Dell 2026-12-07: soft lock onto the enemy nearest the crosshair while scoped)',
+  src.includes('function scopedAutoAim(dt)') &&
+  src.includes('if (!S.scoped || !started || paused || gameOver || S.indoors) return;') &&
+  src.includes('scopeAssistRange()') &&
+  src.includes('Math.atan2(-dx, -dz)') &&
+  src.includes('scopedAutoAim(dt);'));
 check('no D-pad: joystick is the only mobile movement control',
   !src.includes('btn-up') && !src.includes('btn-down') && !src.includes('btn-left') &&
   !src.includes('btn-right') && src.includes('joy-base') && src.includes('S.joyX'));
@@ -351,10 +357,10 @@ check('aim assist runs on the muzzle ray (the actual bullet path)',
 //    sight-line slope is (aimY - camH) / (camDist + aimFwd) and the height
 //    reached at distance D ahead of the soldier is camH + slope*(D+camDist).
 check('camera pitch max raised to 1.35 rad (both mouse-look and drag paths)',
-  (src.match(/Math\.max\(-0\.45, Math\.min\(1\.35, S\.camPitch/g) || []).length === 2 &&
+  (src.match(/Math\.max\(-0\.45, Math\.min\(1\.35, S\.camPitch/g) || []).length === 3 &&
   !src.includes('Math.min(0.55, S.camPitch'));
 check('camera pitch down limit stays -0.45 (can still aim at ground/feet)',
-  (src.match(/Math\.max\(-0\.45, Math\.min\(1\.35, S\.camPitch/g) || []).length === 2);
+  (src.match(/Math\.max\(-0\.45, Math\.min\(1\.35, S\.camPitch/g) || []).length === 3);
 (function () {
   const camDist = 5.5, aimFwd = 10, camH = camDist * 0.36;
   const heightAt = (pitch, D) => {
