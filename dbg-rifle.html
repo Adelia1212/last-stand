@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:#222;overflow:hidden}
+canvas{display:block}
+#info{position:fixed;left:8px;top:8px;color:#0f0;font:12px monospace;white-space:pre;z-index:9}
+</style></head><body>
+<div id="info"></div>
+<script type="importmap">{"imports":{"three":"./three.module.js"}}</script>
+<script type="module">
+import * as THREE from './three.module.js';
+import { GLTFLoader } from './GLTFLoader.js';
+
+const q = new URLSearchParams(location.search);
+const rx = parseFloat(q.get('rx') ?? '0');
+const ry = parseFloat(q.get('ry') ?? '180');
+const rz = parseFloat(q.get('rz') ?? '0');
+const px = parseFloat(q.get('px') ?? '6');
+const py = parseFloat(q.get('py') ?? '-6');
+const pz = parseFloat(q.get('pz') ?? '0');
+const clipName = q.get('clip') || 'Rifle_Aim_Turn_Right';
+const frame = parseFloat(q.get('frame') ?? '0');
+const showAxes = q.get('axes') !== '0';
+const showRifle = q.get('rifle') !== '0';
+const stripHips = q.get('strip') !== '0';
+
+const W = 1400, H = 1000;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.6;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x59636e);
+scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x55504a, 2.2));
+const d = new THREE.DirectionalLight(0xffffff, 3.2); d.position.set(3, 6, 5); scene.add(d);
+const d2 = new THREE.DirectionalLight(0xffffff, 1.6); d2.position.set(-4, 3, -5); scene.add(d2);
+const grid = new THREE.GridHelper(6, 12, 0x888888, 0x444444); scene.add(grid);
+
+const info = document.getElementById('info');
+const loader = new GLTFLoader();
+
+// Sample a (uniform-time) KeyframeTrack at t and return a 1-key clone.
+function sampleTrack(track, t) {
+  const times = track.times, vals = track.values;
+  const stride = vals.length / times.length;
+  let i = 0;
+  while (i < times.length - 1 && times[i + 1] <= t) i++;
+  const j = Math.min(i + 1, times.length - 1);
+  const span = times[j] - times[i] || 1;
+  const a = (t - times[i]) / span;
+  const v = new Array(stride);
+  for (let k = 0; k < stride; k++) v[k] = vals[i * stride + k] + (vals[j * stride + k] - vals[i * stride + k]) * a;
+  if (track.name.endsWith('.quaternion')) {
+    // normalise the interpolated quaternion
+    const n = Math.hypot(...v) || 1;
+    for (let k = 0; k < 4; k++) v[k] /= n;
+  }
+  const Ctor = track.constructor;
+  const nt = new Ctor(track.name, [0], v);
+  return nt;
+}
+
+// HYBRID idle: Rifle_Charge's upper body (proper two-handed grip, barrel
+// dead ahead, scope up) + Rifle_Aim_Turn_Right's standing legs.
+function buildHybridClip(clips, chargeTime) {
+  const aim = clips.Rifle_Aim_Turn_Right;
+  const charge = clips.Rifle_Charge;
+  const chargeTracks = new Map(charge.tracks.map((t) => [t.name, t]));
+  // Upper body only: spine chain, neck/head, shoulders, arms, hands.
+  // Hips + legs + feet stay exactly as the aim clip's standing stance.
+  const UPPER = /(Spine|Neck|Head|Shoulder|Arm|Hand|headfront)/;
+  const tracks = [];
+  for (const t of aim.tracks) {
+    if (/Hips\.quaternion$/.test(t.name)) continue; // added from charge below
+    const src = UPPER.test(t.name) && chargeTracks.get(t.name);
+    tracks.push(sampleTrack(src || t, src ? chargeTime : 0));
+  }
+  // Hips rotation from the charge pose (its pelvis lean keeps the barrel
+  // level). Hips position stays stripped so the game owns grounding.
+  const hipsQ = [...chargeTracks.values()].find((t) => /Hips\.quaternion$/.test(t.name));
+  if (hipsQ) tracks.push(sampleTrack(hipsQ, chargeTime));
+  return new THREE.AnimationClip('IdleHybrid', 1, tracks);
+}
+loader.load('./soldier-new.glb', (sgltf) => {
+  const soldier = new THREE.Group();
+  const mesh = sgltf.scene;
+  soldier.add(mesh);
+  scene.add(soldier);
+  const mixer = new THREE.AnimationMixer(mesh);
+  const allClips = Object.fromEntries(sgltf.animations.map((c) => [c.name, c]));
+  if (clipName === 'HYBRID' && q.get('game') === '1') {
+    // Reproduce the game's order exactly: strip the aim clip's hips FIRST
+    // (position + quaternion), then bake the hybrid from the stripped clip.
+    for (const cl of [allClips.Rifle_Aim_Turn_Right]) {
+      for (const t of [...cl.tracks]) {
+        if (/Hips\.(position|quaternion)$/.test(t.name)) cl.tracks.splice(cl.tracks.indexOf(t), 1);
+      }
+    }
+  }
+  const clip = clipName === 'HYBRID'
+    ? buildHybridClip(allClips, parseFloat(q.get('ct') ?? '0.1'))
+    : sgltf.animations.find(c => c.name === clipName);
+  if (clip && q.get('dump')) {
+    const pick = ['mixamorigHips.quaternion', 'mixamorigSpine.quaternion', 'mixamorigSpine1.quaternion', 'mixamorigRightArm.quaternion', 'mixamorigRightHand.quaternion', 'mixamorigLeftHand.quaternion'];
+    const out = {};
+    for (const n of pick) { const t = clip.tracks.find((x) => x.name === n); out[n] = t ? [...t.values].map((v) => +v.toFixed(3)) : null; }
+    out._count = clip.tracks.length;
+    info.textContent = JSON.stringify(out);
+    document.title = 'DUMP';
+    return;
+  }
+  if (clip) {
+    // Strip root motion BEFORE clipAction (same order as the game — the
+    // action caches its interpolants on play(), so stripping afterwards
+    // does nothing). Position is always stripped; quaternion only for the
+    // aim clip unless ?stripq=1.
+    if (stripHips) {
+      for (const t of [...clip.tracks]) {
+        const isPos = /Hips\.position$/.test(t.name);
+        const isQuat = /Hips\.quaternion$/.test(t.name) && (clipName === 'Rifle_Aim_Turn_Right' || q.get('stripq') === '1');
+        if (isPos || isQuat) clip.tracks.splice(clip.tracks.indexOf(t), 1);
+      }
+    }
+    const a = mixer.clipAction(clip);
+    a.play(); a.paused = true; a.time = frame;
+  }
+  mixer.update(0);
+
+  let hand = null, forearm = null;
+  mesh.traverse(o => {
+    if (o.isBone && /RightHand$/.test(o.name)) hand = o;
+    if (o.isBone && /RightForeArm$/.test(o.name)) forearm = o;
+  });
+
+  const rifleGroup = new THREE.Group();
+  if (hand) {
+    rifleGroup.rotation.set(THREE.MathUtils.degToRad(rx), THREE.MathUtils.degToRad(ry), THREE.MathUtils.degToRad(rz), 'YXZ');
+    rifleGroup.rotation.set(THREE.MathUtils.degToRad(rx), THREE.MathUtils.degToRad(ry), THREE.MathUtils.degToRad(rz));
+    rifleGroup.position.set(px, py, pz);
+    hand.add(rifleGroup);
+    if (showAxes) {
+      const ah = new THREE.AxesHelper(12); ah.material.depthTest = false; ah.renderOrder = 999;
+      hand.add(ah);
+    }
+  }
+  if (showRifle) {
+    loader.load('./rifle.glb', (rgltf) => {
+      const rifle = rgltf.scene;
+      rifle.scale.setScalar((0.9 / 2.418) / 0.01);
+      rifle.traverse(o => { if (o.isMesh) { const m = o.material; if (m) { m.metalness = 0; m.roughness = 0.8; } } });
+      rifleGroup.add(rifle);
+      mixer.update(0);
+      scene.updateMatrixWorld(true);
+
+      const handWP = hand.getWorldPosition(new THREE.Vector3());
+      const bb = new THREE.Box3().setFromObject(rifle);
+      const size = bb.getSize(new THREE.Vector3());
+      const ctr = bb.getCenter(new THREE.Vector3());
+      // Muzzle direction: the GLB's barrel is at rifle-local -X.
+      const mdir = new THREE.Vector3(-1, 0, 0)
+        .transformDirection(rifle.matrixWorld).normalize();
+      const hq = hand.getWorldQuaternion(new THREE.Quaternion());
+      info.textContent = `hand ${handWP.x.toFixed(2)},${handWP.y.toFixed(2)},${handWP.z.toFixed(2)} q ${hq.x.toFixed(3)},${hq.y.toFixed(3)},${hq.z.toFixed(3)},${hq.w.toFixed(3)}\n` +
+        `rifle bbox size ${size.x.toFixed(2)},${size.y.toFixed(2)},${size.z.toFixed(2)}\n` +
+        `rifle center ${ctr.x.toFixed(2)},${ctr.y.toFixed(2)},${ctr.z.toFixed(2)}\n` +
+        `muzzle dir ${mdir.x.toFixed(2)},${mdir.y.toFixed(2)},${mdir.z.toFixed(2)}  fwd-dot ${mdir.z.toFixed(2)}\n` +
+        `args r ${rx},${ry},${rz} p ${px},${py},${pz}`;
+
+      // aim the camera at the rifle/hands region for close-ups
+      const focus = new THREE.Vector3().addVectors(handWP, ctr).multiplyScalar(0.5);
+      const behind = q.get('behind') === '1';
+      const views = behind
+        ? [{ name: 'BEHIND (-Z) game view', pos: new THREE.Vector3(0, focus.y + 0.75, -3.8) }]
+        : [
+          { name: 'FRONT (+Z)', pos: new THREE.Vector3(0, focus.y + 0.2, 3.2) },
+          { name: 'RIGHT SIDE (+X)', pos: new THREE.Vector3(3.2, focus.y + 0.2, 0) },
+          { name: 'TOP (+Y)', pos: new THREE.Vector3(0, focus.y + 3.2, 0.01) },
+          { name: '3/4', pos: new THREE.Vector3(2.4, focus.y + 1.0, 2.4) },
+        ];
+      const cols = behind ? 1 : 2;
+      const camera = new THREE.PerspectiveCamera(35, (W / cols) / (H / (behind ? 1 : 2)), 0.01, 100);
+      renderer.setScissorTest(true);
+      // labels injected as HTML overlays in fixed grid positions
+      const div = document.createElement('div');
+      div.style.cssText = 'position:fixed;inset:0;pointer-events:none;font:14px monospace;color:#fff';
+      views.forEach((v, i) => {
+        const cx = (i % cols) * (W / cols), cy = Math.floor(i / cols) * (H / (behind ? 1 : 2));
+        renderer.setViewport(cx, H - cy - H / (behind ? 1 : 2), W / cols, H / (behind ? 1 : 2));
+        renderer.setScissor(cx, H - cy - H / (behind ? 1 : 2), W / cols, H / (behind ? 1 : 2));
+        camera.position.copy(v.pos);
+        camera.lookAt(focus);
+        renderer.render(scene, camera);
+        const lab = document.createElement('div');
+        lab.textContent = v.name;
+        lab.style.cssText = `position:absolute;left:${cx + 10}px;top:${cy + 8}px;color:#ff0`;
+        div.appendChild(lab);
+      });
+      document.body.appendChild(div);
+      renderer.setScissorTest(false);
+      document.title = 'READY';
+    });
+  } else {
+    // no rifle: just render views
+    scene.updateMatrixWorld(true);
+    const handWP = hand.getWorldPosition(new THREE.Vector3());
+    info.textContent = `hand ${handWP.x.toFixed(2)},${handWP.y.toFixed(2)},${handWP.z.toFixed(2)}`;
+    const camera = new THREE.PerspectiveCamera(35, (W / 2) / (H / 2), 0.01, 100);
+    const focus = handWP.clone();
+    const views = [
+      { name: 'FRONT', pos: new THREE.Vector3(0, 1.2, 2.5) },
+      { name: 'RIGHT', pos: new THREE.Vector3(2.5, 1.2, 0) },
+      { name: 'TOP', pos: new THREE.Vector3(0, 3.2, 0.01) },
+      { name: '3/4', pos: new THREE.Vector3(1.8, 2.0, 1.8) },
+    ];
+    renderer.setScissorTest(true);
+    views.forEach((v, i) => {
+      const cx = (i % 2) * (W / 2), cy = Math.floor(i / 2) * (H / 2);
+      renderer.setViewport(cx, H - cy - H / 2, W / 2, H / 2);
+      renderer.setScissor(cx, H - cy - H / 2, W / 2, H / 2);
+      camera.position.copy(v.pos); camera.lookAt(focus);
+      renderer.render(scene, camera);
+    });
+    renderer.setScissorTest(false);
+    document.title = 'READY';
+  }
+}, undefined, (e) => { info.textContent = 'ERR ' + e; document.title = 'ERR'; });
+</script>
+</body></html>

@@ -241,7 +241,8 @@ const CFG = {
   crouchSpeed: 2.75, proneSpeed: 1.65, // jongkok / tiarap crawl — slower, lower profile
   jumpVel: 8, gravity: 18, // loncat: v0 8 m/s, g 18 -> ~1.8 m high, ~0.9 s air time
   proneFrame: 3.2, // Prone_Reload frozen frame: lying flat, rifle aimed forward
-  idleFrame: 0, // Rifle_Aim_Turn_Right frozen frame for idle: upright ready stance, both hands on the rifle, barrel forward (Dell: attach the rifle in the aim pose; Idle_02 put it upside down, Standing_Reload leaned him forward)
+  idleFrame: 0, // frozen frame for the baked hybrid idle pose (buildIdleHybridClip)
+  idleChargeFrame: 0.1, // Rifle_Charge sample time for the idle upper body (grip + level barrel)
   magSize: 30, reloadTime: 1.6, fireInterval: 0.12,
   enemyTotal: 10, enemyMaxAlive: 5, enemyHP: 100, playerHP: 100,
   enemyRange: 46, enemyDamage: 8,
@@ -1520,26 +1521,68 @@ function stripHipsTrack(clip, path) {
   if (i >= 0) clip.tracks.splice(i, 1);
 }
 
+// Sample a KeyframeTrack at t into a 1-key track (pose baking).
+function sampleClipTrack(track, t) {
+  const times = track.times, vals = track.values;
+  const stride = vals.length / times.length;
+  let i = 0;
+  while (i < times.length - 1 && times[i + 1] <= t) i++;
+  const j = Math.min(i + 1, times.length - 1);
+  const span = (times[j] - times[i]) || 1;
+  const a = (t - times[i]) / span;
+  const v = new Array(stride);
+  for (let k = 0; k < stride; k++) v[k] = vals[i * stride + k] + (vals[j * stride + k] - vals[i * stride + k]) * a;
+  if (track.name.endsWith('.quaternion')) {
+    const n = Math.hypot(...v) || 1;
+    for (let k = 0; k < 4; k++) v[k] /= n;
+  }
+  return new track.constructor(track.name, [0], v);
+}
+
+// IDLE POSE = HYBRID of two clips (Dell: tegap, M4 laras ke depan, dua
+// tangan pegang senapan, scope di atas).
+//  * UPPER BODY from Rifle_Charge: right hand on the pistol grip, left hand
+//    on the handguard, barrel dead ahead, scope up. The hold is correct,
+//    but the clip's legs are mid-run.
+//  * HIPS + LEGS from Rifle_Aim_Turn_Right (already hips-stripped, so the
+//    body faces the camera heading and stays in place): standing stance.
+//  * HIPS ROTATION is taken from Rifle_Charge: that pelvis lean is what
+//    keeps the barrel LEVEL. With the aim clip's upright pelvis the same
+//    arm pose tilts the muzzle 27 deg up (measured in dbg-rifle.html), so
+//    using the aim pelvis here would break "laras ke depan".
+// The result is baked to a 1-key clip, so it is a true frozen pose. No GLB
+// changes; the rifle keeps RIFLE_SCALE (37.2) and rotation.y = PI.
+function buildIdleHybridClip(aimClip, chargeClip, chargeTime) {
+  const chargeTracks = new Map(chargeClip.tracks.map((tr) => [tr.name, tr]));
+  const UPPER = /(Spine|Neck|Head|Shoulder|Arm|Hand|headfront)/;
+  const tracks = [];
+  for (const tr of aimClip.tracks) {
+    const src = UPPER.test(tr.name) && chargeTracks.get(tr.name);
+    tracks.push(sampleClipTrack(src || tr, src ? chargeTime : 0));
+  }
+  // Hips rotation from the charge pose (see above). Hips POSITION stays
+  // stripped — the game owns grounding / horizontal position.
+  const hipsQ = [...chargeTracks.values()].find((tr) => /Hips\.quaternion$/.test(tr.name));
+  if (hipsQ) tracks.push(sampleClipTrack(hipsQ, chargeTime));
+  return new THREE.AnimationClip('IdleHybrid', 1, tracks);
+}
+
 // Animation state machine — ONE active action at a time, crossfaded 0.15 s.
-// States: idle (Idle_02), walk (Walk_Forward_While_Shooting — tactical
+// States: idle (baked IdleHybrid pose — see buildIdleHybridClip), walk
+// (Walk_Forward_While_Shooting — tactical
 // aim-walk, also moving+shoot), run (Running), crouch
 // (Crouch_Walk_Left_with_Gun_inplace), prone (Prone_Reload FROZEN at
 // CFG.proneFrame — lying flat, rifle forward, can shoot), jump
 // (Regular_Jump, one-shot, time-scaled to the physics arc), aim
 // (Rifle_Aim_Turn_Right, stationary scoped/firing), reload
 // (Standing_Reload, one-shot, time-scaled to CFG.reloadTime).
-// Rifle visibility per animation state (Dell: do NOT attach the rifle
-// when the soldier is standing upright — it looked like offering bread —
-// attach it when he is in the Rifle Aim Turn Right pose). The rifle is
-// hidden in idle (standing) and shown in every gun/action pose (aim /
-// walk-shoot / run / reload / crouch / prone / jump). The muzzle anchor
-// The rifle is always visible, always pointing forward. In idle the
-// soldier stands in the Rifle Aim Turn Right ready stance (Dell: the
-// rifle is attached in the aim pose) — upright, both hands on the
-// rifle, scope on top. Idle_02 put the rifle upside down and
-// Standing_Reload leaned him forward; the aim ready stance is the
-// only clip that is both upright and a proper two-handed rifle hold.
-// updateRiflePose stays as the single place that owns rifle visibility.
+// Rifle visibility: the rifle is always visible, always pointing forward.
+// In idle the soldier stands in the baked IdleHybrid pose — upright, both
+// hands on the rifle, barrel level and dead ahead, scope on top (upper
+// body from Rifle_Charge, standing legs from Rifle_Aim_Turn_Right).
+// Idle_02 put the rifle upside down; Standing_Reload leaned him forward;
+// the untouched aim clip aimed ~20 deg off and 27 deg up once its hips
+// were stripped. updateRiflePose stays the single owner of visibility.
 function updateRiflePose(state) {
   if (!rifleMesh) return;
   rifleMesh.visible = true;
@@ -1658,20 +1701,18 @@ function loadSoldier() {
       stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'position');
       stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'quaternion');
       // Standing_Reload: strip Hips root motion too (the clip lifts the
-      // body off the ground) — keeps the soldier grounded both when
-      // reloading and when idle reuses the clip frozen (see below).
+      // body off the ground) — keeps the soldier grounded while reloading.
       stripHipsTrack(soldierClips['Standing_Reload'], 'position');
       stripHipsTrack(soldierClips['Standing_Reload'], 'quaternion');
       const mk = (name) => soldierMixer.clipAction(soldierClips[name]);
-      // IDLE = Rifle_Aim_Turn_Right frozen at frame 0 (ready stance).
-      // clipAction caches by clip, so the frozen idle needs its OWN
-      // action from a CLONE; the aim action below uses the original
-      // clip and plays it when the player actually aims. Idle_02 put
-      // the rifle upside down and Standing_Reload leaned the soldier
-      // forward — the aim ready stance is the only clip that is both
-      // upright and a proper two-handed hold. The reload button still
-      // plays the full Standing_Reload clip untouched.
-      soldierActions.idle = soldierMixer.clipAction(soldierClips['Rifle_Aim_Turn_Right'].clone());
+      // IDLE = baked HYBRID pose (see buildIdleHybridClip): Rifle_Charge's
+      // upper body (two-handed grip, barrel dead ahead, scope up) over
+      // Rifle_Aim_Turn_Right's standing hips/legs. Built from the clips
+      // AFTER their hips strips, so the body stays in place. The aim
+      // action below keeps using the original aim clip, and the reload
+      // button still plays the full Standing_Reload clip untouched.
+      soldierActions.idle = soldierMixer.clipAction(buildIdleHybridClip(
+        soldierClips['Rifle_Aim_Turn_Right'], soldierClips['Rifle_Charge'], CFG.idleChargeFrame));
       soldierActions.walk = mk('Walk_Forward_While_Shooting');
       soldierActions.run = mk('Running');
       soldierActions.crouch = mk('Crouch_Walk_Left_with_Gun_inplace');

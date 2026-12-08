@@ -50,11 +50,22 @@ checks; kills, ammo, health and enemies-left are in the HUD.
 scope, 0.9 m after scale). The rifle is parented to the right-hand bone
 (`mixamorigRightHand`) so it follows the hand in every clip; the Mixamo
 armature is authored in centimetres (scale 0.01), so the rifle is scaled
-37.2x to compensate. Idle reuses `Standing_Reload` frozen at frame 0
-(a proper two-handed rifle hold — the generic `Idle_02` empty-hand idle
-does not fit a rifle soldier); the reload button still plays the full
-`Standing_Reload` clip. Face verified normal (no Pinocchio nose),
+37.2x to compensate. Face verified normal (no Pinocchio nose),
 fingers/head/feet correct.
+
+### Idle pose (2026-12-07 — Dell: tegap, M4 laras ke depan, dua tangan)
+Idle is a **baked hybrid clip** (`buildIdleHybridClip`), not a single
+frozen animation: the upper body comes from `Rifle_Charge` (right hand on
+the pistol grip, left hand on the handguard, barrel dead ahead, scope on
+top) and the hips/legs from `Rifle_Aim_Turn_Right` (standing stance, hips
+tracks stripped so the body faces the camera heading and stays in place).
+The hips *rotation* is also taken from `Rifle_Charge`: that pelvis lean is
+what keeps the barrel level — with the aim clip's upright pelvis the same
+arm pose tilts the muzzle 27° up. The pose is baked to a 1-key clip at
+load, so nothing animates and no GLB is modified. Measured in the real
+page: muzzle direction (0.09, −0.02, 1.00) in model space, i.e. level and
+straight ahead (the old aim-only idle was 0.35 sideways, and with the
+charge pelvis removed the barrel pointed 0.45 up).
 
 ## Tests
 

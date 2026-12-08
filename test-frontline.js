@@ -507,7 +507,7 @@ check('loadSoldier loads the NEW soldier (soldier-new.glb)',
 check('AnimationMixer wired at load (mixer + clips + 8 state actions)',
   src.includes('new THREE.AnimationMixer(soldierMesh)') &&
   src.includes('soldierMixer.clipAction') &&
-  src.includes("soldierActions.idle = soldierMixer.clipAction(soldierClips['Rifle_Aim_Turn_Right'].clone())") &&
+  src.includes('soldierActions.idle = soldierMixer.clipAction(buildIdleHybridClip(') &&
   src.includes("soldierActions.walk = mk('Walk_Forward_While_Shooting')") &&
   src.includes("soldierActions.run = mk('Running')") &&
   src.includes("soldierActions.crouch = mk('Crouch_Walk_Left_with_Gun_inplace')") &&
@@ -524,9 +524,12 @@ check('root motion stripped with REAL Three.js suffixes: Jump hips position + Ai
   !src.includes("stripHipsTrack(soldierClips['Regular_Jump'], 'translation')") &&
   !src.includes("stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'translation')") &&
   !src.includes("stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'rotation')"));
-check('idle is Rifle_Aim_Turn_Right frozen at frame 0 (ready stance: upright, both hands on the rifle; Idle_02 put the rifle upside down, Standing_Reload leaned him forward)',
-  src.includes('idleFrame: 0') &&
-  src.includes("soldierActions.idle = soldierMixer.clipAction(soldierClips['Rifle_Aim_Turn_Right'].clone())") &&
+check('idle is the baked HYBRID pose: Rifle_Charge upper body (grip + level barrel) over Rifle_Aim_Turn_Right hips/legs',
+  src.includes('function buildIdleHybridClip(') &&
+  src.includes('/Hips\\.quaternion$/.test(tr.name)') &&
+  src.includes('const UPPER = /(Spine|Neck|Head|Shoulder|Arm|Hand|headfront)/') &&
+  src.includes('soldierActions.idle = soldierMixer.clipAction(buildIdleHybridClip(') &&
+  src.includes("soldierClips['Rifle_Aim_Turn_Right'], soldierClips['Rifle_Charge'], CFG.idleChargeFrame") &&
   src.includes("else if (state === 'idle') { next.time = CFG.idleFrame; next.paused = true; }") &&
   src.includes("for (const k of ['jump', 'reload', 'prone', 'idle'])"));
 check('stripHipsTrack matches the SANITIZED bone name (GLTFLoader strips ":" -> mixamorigHips)',
