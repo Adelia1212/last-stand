@@ -215,6 +215,12 @@ check('gameplay recording (Dell 2026-12-07: REC button + G key, MediaRecorder ca
   src.includes("btnRecordEl.addEventListener('click'") &&
   src.includes("if (k === 'g') { if (rec) stopRecording(); else startRecording(); }") &&
   src.includes("btnRecordEl.classList.remove('hidden')"));
+check('war background music (Dell 2026-12-07: slow D-minor loop, triangle, quiet, mute-aware, starts on START)',
+  src.includes('function startMusic()') &&
+  src.includes('const MUSIC_MELODY = [293.66, 349.23, 440.00, 523.25') &&
+  src.includes('const MUSIC_CHORDS = [[146.83, 174.61, 220.00]') &&
+  src.includes("tone(MUSIC_MELODY[musicStep % MUSIC_MELODY.length]") &&
+  src.includes('startMusic(); // war music (D minor) starts with the mission'));
 check('scope spread + assist range depend on zoom level',
   src.includes('scopeSpread()') && src.includes('scopeAssistRange()') && src.includes('scopeSens()'));
 check('scoped auto-aim (Dell 2026-12-07: soft lock onto the enemy nearest the crosshair while scoped)',

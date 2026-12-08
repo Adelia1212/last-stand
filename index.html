@@ -561,6 +561,30 @@ function setMuted(m) {
   btnMuteEl.textContent = muted ? '🔇 MUTED' : '🔊 SOUND ON';
 }
 
+// --- War background music (Dell 2026-12-07): a slow, low, brooding loop
+// in D MINOR — the war-movie tone: somber and tense, not cheerful. A
+// mournful triangle-wave melody (low strings feel) over low Dm–Bb–F–C
+// chords, quiet under the gunfire. All WebAudio, no files; it runs
+// through masterGain so the mute button silences it with the SFX.
+// FISHING SURVIVAL's music is a bright C-major pentatonic — the opposite
+// mood, so it is NOT reused here.
+let musicTimer = null, musicStep = 0;
+const MUSIC_MELODY = [293.66, 349.23, 440.00, 523.25, 587.33, 523.25, 440.00, 349.23,
+  293.66, 329.63, 349.23, 440.00, 392.00, 349.23, 329.63, 293.66]; // D4 F4 A4 C5 D5 …
+const MUSIC_CHORDS = [[146.83, 174.61, 220.00], [116.54, 146.83, 174.61],
+  [87.31, 110.00, 130.81], [130.81, 164.81, 196.00]]; // Dm, Bb, F, C (low)
+function startMusic() {
+  if (musicTimer) return;
+  musicTimer = setInterval(() => {
+    if (muted || !audioReady) return;
+    tone(MUSIC_MELODY[musicStep % MUSIC_MELODY.length], MUSIC_MELODY[musicStep % MUSIC_MELODY.length], 0.9, 'triangle', 0.05);
+    if (musicStep % 4 === 0) {
+      MUSIC_CHORDS[(musicStep / 4 | 0) % MUSIC_CHORDS.length].forEach((f) => tone(f, f, 3.2, 'triangle', 0.025));
+    }
+    musicStep++;
+  }, 800);
+}
+
 // Seeded pseudo-random so the procedural city is the same every load.
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -2771,6 +2795,7 @@ function startGame() {
   if (!assetsDone() || started) return;
   initAudio();
   if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  startMusic(); // war music (D minor) starts with the mission
   started = true;
   S.missionStartAt = S.elapsed;
   loadingScreenEl.classList.add('hidden');
