@@ -161,8 +161,9 @@ check('cool sky bounce fill (daylight contrast)',
   src.includes('skyFill') && src.includes('0xa8b8d8, 0.5'));
 check('daytime blue-grey haze fog (bright, not warm brown)',
   src.includes('0xa9c6de, 55, 380'));
-check('bright ground (warm asphalt, not near-black)',
-  src.includes("g.fillStyle = '#7d7264'") && src.includes("g.fillStyle = '#4d453c'"));
+check('scorched dark ground (Dell 2026-12-07: road black / burnt-white, NOT white)',
+  src.includes("g.fillStyle = '#3a332b'") && src.includes("g.fillStyle = '#221e1a'") &&
+  !src.includes("g.fillStyle = '#7d7264'") && !src.includes("g.fillStyle = '#8d8172'"));
 check('Meshy buildings ARE the bright facades (real textures, metalness-0 fix)',
   src.includes('function fixMeshyBuildingMaterials(') && src.includes('m.metalness = 0'));
 check('blue daytime sky (light blue horizon, deep blue zenith)',
@@ -205,6 +206,15 @@ check('wheel cycles scope zoom while scoped, camera distance when not',
   src.includes('if (S.scoped) {') && src.includes("S.scopeZoom = e.deltaY < 0 ? 'long' : 'close'"));
 check('V key cycles scope zoom',
   src.includes("if (k === 'v') cycleScopeZoom()"));
+check('gameplay recording (Dell 2026-12-07: REC button + G key, MediaRecorder canvas + audio, .webm download)',
+  html.includes('id="btn-record"') &&
+  src.includes('function startRecording()') &&
+  src.includes('function stopRecording()') &&
+  src.includes('renderer.domElement.captureStream(30)') &&
+  src.includes("a.download = 'last-stand-gameplay-'") &&
+  src.includes("btnRecordEl.addEventListener('click'") &&
+  src.includes("if (k === 'g') { if (rec) stopRecording(); else startRecording(); }") &&
+  src.includes("btnRecordEl.classList.remove('hidden')"));
 check('scope spread + assist range depend on zoom level',
   src.includes('scopeSpread()') && src.includes('scopeAssistRange()') && src.includes('scopeSens()'));
 check('no D-pad: joystick is the only mobile movement control',

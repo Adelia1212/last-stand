@@ -127,6 +127,13 @@
      area captures taps, so it can't block firing or aiming. */
   #btn-pause { position: fixed; top: 96px; right: 14px; z-index: 31; background: rgba(0,0,0,.5);
     color: #ffb347; border: 1px solid #6b4423; border-radius: 8px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+  /* Record button (Dell 2026-12-07): mirrors #btn-pause, below it — tap
+     to record gameplay (video + game audio) as a .webm download for the
+     Build in Public video. Blinks red while recording. */
+  #btn-record { position: fixed; top: 128px; right: 14px; z-index: 31; background: rgba(0,0,0,.5);
+    color: #ffb347; border: 1px solid #6b4423; border-radius: 8px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+  #btn-record.recording { background: #c0392b; border-color: #ff6b5e; color: #fff; animation: recblink 1s steps(2) infinite; }
+  @keyframes recblink { 50% { background: #8e2418; } }
 
   /* ---------- end screens ---------- */
   #end-title { font-size: clamp(34px, 7vw, 64px); font-weight: 900; letter-spacing: 4px; color: #ffb347;
@@ -177,6 +184,7 @@
 </div>
 <button id="btn-mute" class="hidden">🔊 SOUND ON</button>
 <button id="btn-pause" class="hidden">II PAUSE</button>
+<button id="btn-record" class="hidden">⏺️ REC</button>
 
 <!-- Loading -->
 <div id="loading-screen" class="overlay">
@@ -286,7 +294,7 @@ const hudEl = $('hud'), loadBarEl = $('load-bar'), loadTextEl = $('load-text'),
   scopeLabelEl = $('scope-label'), btnScopeEl = $('btn-scope'), btnZoomEl = $('btn-zoom'),
   reloadTipEl = $('reload-tip'), toastEl = $('toast'),
   touchUiEl = $('touch-ui'), joyBaseEl = $('joy-base'), joyKnobEl = $('joy-knob'),
-  btnMuteEl = $('btn-mute'), btnPauseEl = $('btn-pause'), btnCarEl = $('btn-car'), envBadgeEl = $('env-badge');
+  btnMuteEl = $('btn-mute'), btnPauseEl = $('btn-pause'), btnRecordEl = $('btn-record'), btnCarEl = $('btn-car'), envBadgeEl = $('env-badge');
 
 // ---------- Three.js core ----------
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -635,9 +643,10 @@ function makeGroundTexture() {
   const toPx = (v) => (v + 200) * 5.12;
   const streets = [-150, -50, 50, 150];
 
-  // base concrete — warm light gray-brown so the street reads bright
-  // in the daylight sun (Dell: the old ground was near-black).
-  g.fillStyle = '#7d7264'; g.fillRect(0, 0, S, S);
+  // base — scorched dark warm gray (Dell 2026-12-07: the road must NOT
+  // be white; black asphalt / burnt-white "putih gosong", war-torn and
+  // scorched. The old light base read as white in the bright sun.)
+  g.fillStyle = '#3a332b'; g.fillRect(0, 0, S, S);
   // large tonal variation — city blocks weathered differently
   for (let i = 0; i < 260; i++) {
     const x = rnd() * S, y = rnd() * S, r = 40 + rnd() * 160;
@@ -652,20 +661,20 @@ function makeGroundTexture() {
     g.fillStyle = `rgba(${v | 0},${(v * 0.94) | 0},${(v * 0.86) | 0},${0.15 + rnd() * 0.3})`;
     g.fillRect(rnd() * S, rnd() * S, 1 + rnd() * 3, 1 + rnd() * 3);
   }
-  // sidewalks (lighter concrete bands) + roads (dark asphalt)
+  // sidewalks (dark scorched concrete bands) + roads (near-black asphalt)
   for (const v of streets) {
-    g.fillStyle = '#8d8172';
+    g.fillStyle = '#47403a';
     g.fillRect(toPx(v) - 15, 0, 30, S);
     g.fillRect(0, toPx(v) - 15, S, 30);
-    g.fillStyle = '#4d453c';
+    g.fillStyle = '#221e1a';
     g.fillRect(toPx(v) - 8, 0, 16, S);
     g.fillRect(0, toPx(v) - 8, S, 16);
   }
   // avenues (x=0, z=0): 12 m road + 3 m sidewalks each side
-  g.fillStyle = '#8d8172';
+  g.fillStyle = '#47403a';
   g.fillRect(toPx(0) - 19, 0, 38, S);
   g.fillRect(0, toPx(0) - 19, S, 38);
-  g.fillStyle = '#4a4238';
+  g.fillStyle = '#221e1a';
   g.fillRect(toPx(0) - 12, 0, 24, S);
   g.fillRect(0, toPx(0) - 12, S, 24);
   // sidewalk joints
@@ -2715,10 +2724,75 @@ function startGame() {
   hudEl.classList.remove('hidden');
   btnMuteEl.classList.remove('hidden');
   btnPauseEl.classList.remove('hidden');
+  btnRecordEl.classList.remove('hidden');
   snapCamera();
   updateHUD();
   spawnEnemy(); spawnEnemy();
   showToast('ELIMINATE 10 ENEMIES — SECURE THE DISTRICT');
+}
+
+// --- gameplay recording (Dell 2026-12-07): MediaRecorder on the game
+// canvas + game audio, same proven pattern as FISHING SURVIVAL — Dell
+// taps REC (or G on PC), plays, taps Stop, and gets a .webm download
+// for the Build in Public video. No time limit. R is reload here, so
+// the keyboard toggle is G (free) + the REC button (works on HP too).
+let rec = null; // { recorder, timer }
+function startRecording() {
+  if (rec) return;
+  if (!started) { showToast('Start the game first, then record!'); return; }
+  try {
+    if (typeof MediaRecorder === 'undefined' || !renderer.domElement.captureStream) {
+      showToast('Recording is not supported in this browser.'); return;
+    }
+    const tracks = renderer.domElement.captureStream(30).getVideoTracks().slice();
+    let recDest = null;
+    try {
+      initAudio(); // ensure the AudioContext + master bus exist
+      if (audioCtx && masterGain) {
+        recDest = audioCtx.createMediaStreamDestination();
+        masterGain.connect(recDest);
+        tracks.push(...recDest.stream.getAudioTracks());
+      }
+    } catch (e) { /* video-only recording */ }
+    const stream = new MediaStream(tracks);
+    const mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+      .find((m) => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } }) || '';
+    const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    const chunks = [];
+    recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    recorder.onstop = () => {
+      try { if (recDest && masterGain) masterGain.disconnect(recDest); } catch (e) {}
+      const blob = new Blob(chunks, { type: 'video/webm' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const d = new Date(), pad = (n) => String(n).padStart(2, '0');
+      a.href = url;
+      a.download = 'last-stand-gameplay-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.webm';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      showToast('Recording saved! Send the .webm file to Muse for the BiP video.');
+    };
+    recorder.start(500);
+    const startAt = performance.now();
+    const timer = setInterval(() => {
+      const s = Math.floor((performance.now() - startAt) / 1000);
+      btnRecordEl.textContent = '⏹️ Stop (' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ')';
+    }, 1000);
+    rec = { recorder, timer };
+    btnRecordEl.textContent = '⏹️ Stop (0:00)';
+    btnRecordEl.classList.add('recording');
+    showToast('Recording gameplay… Tap Stop when done. No time limit!');
+  } catch (e) {
+    showToast('Could not start recording.');
+  }
+}
+function stopRecording() {
+  if (!rec) return;
+  clearInterval(rec.timer);
+  try { rec.recorder.stop(); } catch (e) {}
+  rec = null;
+  btnRecordEl.textContent = '⏺️ REC';
+  btnRecordEl.classList.remove('recording');
 }
 
 // --- scope zoom (M4 telescopic scope: 2x close + 6x long) ---
@@ -2805,6 +2879,7 @@ window.addEventListener('keydown', (e) => {
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
   S.keys[k] = true;
   if (k === 'r') startReload();
+  if (k === 'g') { if (rec) stopRecording(); else startRecording(); } // record toggle (R is reload here)
   if (k === 'v') cycleScopeZoom(); // scope zoom 2x <-> 6x (scopes in at 2x if not scoped)
   if (k === 'm') setMuted(!muted);
   if (k === 'p') togglePause();
@@ -2959,6 +3034,7 @@ $('btn-crouch').addEventListener('pointerdown', (e) => { e.preventDefault(); tog
 $('btn-prone').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleProne(); });
 btnMuteEl.addEventListener('click', () => setMuted(!muted));
 btnPauseEl.addEventListener('click', togglePause);
+btnRecordEl.addEventListener('click', () => { if (rec) stopRecording(); else startRecording(); });
 
 // --- screen buttons ---
 btnStartEl.addEventListener('click', startGame);
