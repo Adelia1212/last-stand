@@ -59,13 +59,16 @@ frozen animation: the upper body comes from `Rifle_Charge` (right hand on
 the pistol grip, left hand on the handguard, barrel dead ahead, scope on
 top) and the hips/legs from `Rifle_Aim_Turn_Right` (standing stance, hips
 tracks stripped so the body faces the camera heading and stays in place).
-The hips *rotation* is also taken from `Rifle_Charge`: that pelvis lean is
-what keeps the barrel level — with the aim clip's upright pelvis the same
-arm pose tilts the muzzle 27° up. The pose is baked to a 1-key clip at
-load, so nothing animates and no GLB is modified. Measured in the real
-page: muzzle direction (0.09, −0.02, 1.00) in model space, i.e. level and
-straight ahead (the old aim-only idle was 0.35 sideways, and with the
-charge pelvis removed the barrel pointed 0.45 up).
+The hips rotation and spine chain come from `Rifle_Aim_Turn_Right`
+(upright pelvis and spine). The charge clip's pelvis + spine lean the
+torso ~22° forward (the soldier visibly hunched in game), and the aim
+clip's own spine still leans ~10.9°, so the baked pose is straightened:
+the Spine root is pitched back 10.9° and both shoulders forward 17.2°
+so the hands stay on the rifle and the barrel stays level. Measured
+(column-major matrices): torso lean 22.1° → 3.0°, muzzle direction
+(−0.06, 0, 1.00), i.e. level and straight ahead, head level, neck height
+unchanged. The pose is baked to a 1-key clip at load, so nothing animates
+and no GLB is modified.
 
 ## Tests
 
