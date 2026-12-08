@@ -20,9 +20,10 @@ python3 -m http.server 8902
   bounding boxes, and the play area follows the GLB footprint. The HUD badge
   reads `MAP: MESHY BATTLEFIELD`.
 - If it is missing (current state), the game uses the built-in procedural
-  war-torn city (1000×1000 m, dusk): damaged/intact buildings, rubble,
-  wrecked cars, sandbags, central plaza, smoke columns. HUD badge reads
-  `MAP: PROCEDURAL CITY`.
+  war-torn city (400×400 m — shrunk from 1000×1000 on 2026-12-07 because
+  Dell's PC lagged with 168 Meshy buildings; now max 8 apartments + 40
+  houses): damaged/intact buildings, rubble, wrecked cars, sandbags,
+  central plaza, smoke columns. HUD badge reads `MAP: PROCEDURAL CITY`.
 - Ground is flat y=0 in both modes (documented v1 assumption for the Meshy
   map — it is a street block).
 

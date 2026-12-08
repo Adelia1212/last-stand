@@ -84,17 +84,17 @@ check('enemies: patrol + engage + LOS', src.includes("state: 'patrol'") && src.i
 check('WebAudio sounds, no audio files', src.includes('AudioContext') && !/\.mp3|\.wav|\.ogg/.test(src));
 check('no external CDN', !/https?:\/\/(cdn|unpkg|cdnjs)/.test(html));
 check('START disabled until soldier loads', src.includes('btnStartEl.disabled = false') && src.includes('soldierLoaded'));
-// 4. 1000x1000 m map (Dell: 400 m was too cramped for GTA-style play)
-check('map is 1000x1000 (worldHalf 490)', src.includes('worldHalf: 490'));
-check('ground plane 1000x1000', src.includes('PlaneGeometry(1000, 1000)'));
-check('ground texture maps +-500 m', src.includes("(v + 500) * 2.048"));
-check('streets span the full map (+-450 m)', src.includes('-450, -350, -250, -150, -50, 50, 150, 250, 350, 450'));
+// 4. 400x400 m map (Dell 2026-12-07: 1000x1000 too heavy, shrunk to 400x400)
+check('map is 400x400 (worldHalf 190)', src.includes('worldHalf: 190'));
+check('ground plane 400x400', src.includes('PlaneGeometry(400, 400)'));
+check('ground texture maps +-200 m', src.includes("(v + 200) * 5.12"));
+check('streets span the full map (+-150 m)', src.includes('-150, -50, 50, 150'));
 check('enemy spawns spread across the map (>=18 points)',
   ((src.match(/function rebuildEnemySpawns\(\) \{[\s\S]*?\n\}/) || [''])[0].match(/\],/g) || []).length >= 18);
-check('run speed raised for 1 km crossings (9.5)', src.includes('runSpeed: 9.5'));
+check('run speed raised for 400 m crossings (9.5)', src.includes('runSpeed: 9.5'));
 check('long-range fire (raycaster far 400)', src.includes('raycaster.far = 400'));
-check('camera far covers the 1 km map (2200)', src.includes('0.1, 2200'));
-check('fog far covers the 1 km map (950, daytime blue haze)', src.includes('55, 950'));
+check('camera far covers the 400 m map (900)', src.includes('0.1, 900'));
+check('fog far covers the 400 m map (380, daytime blue haze)', src.includes('55, 380'));
 check('rubble + sandbags merged to one mesh each (draw-call control)',
   src.includes("import { mergeGeometries } from './BufferGeometryUtils.js'") &&
   src.includes('mergeGeometries(geos)'));
@@ -107,9 +107,9 @@ check('no procedural box buildings remain (no makeFacadeTile / tileBoxUVs / bGeo
 check('no merged rooftops remain (rooftop tanks were procedural)', !src.includes('function buildRooftops('));
 check('no leaning collapsed procedural building hero remains',
   !src.includes('leaning collapsed building') && !src.includes('lean.rotation.z = 0.18'));
-check('Meshy city plot layout (apartment + house plots, caps 18 / 150)',
+check('Meshy city plot layout (apartment + house plots, caps 8 / 40)',
   src.includes('const meshyPlots = { apartments: [], houses: [] };') &&
-  src.includes('MESHY_APT_MAX = 18') && src.includes('MESHY_HOUSE_MAX = 150') &&
+  src.includes('MESHY_APT_MAX = 8') && src.includes('MESHY_HOUSE_MAX = 40') &&
   src.includes('meshyPlots.apartments.push') && src.includes('meshyPlots.houses.push'));
 check('Meshy buildings load as GLBs (apartment.glb + house.glb, metalness fix)',
   src.includes("loader.load('./apartment.glb'") && src.includes("loader.load('./house.glb'") &&
@@ -156,7 +156,7 @@ check('daylight sun high in the sky (y 380)',
 check('cool sky bounce fill (daylight contrast)',
   src.includes('skyFill') && src.includes('0xa8b8d8, 0.5'));
 check('daytime blue-grey haze fog (bright, not warm brown)',
-  src.includes('0xa9c6de, 55, 950'));
+  src.includes('0xa9c6de, 55, 380'));
 check('bright ground (warm asphalt, not near-black)',
   src.includes("g.fillStyle = '#7d7264'") && src.includes("g.fillStyle = '#4d453c'"));
 check('Meshy buildings ARE the bright facades (real textures, metalness-0 fix)',
@@ -169,9 +169,9 @@ check('HUD readable on bright blue sky (dark shadow on sub-lines)',
   html.includes("#mission-sub { font-size: 12px; color: #ffb347; margin-top: 2px; text-shadow: 0 2px 4px rgba(0,0,0,.8); }") &&
   html.includes("#env-badge { font-size: 11px; color: #eaf2ff;"));
 check('Meshy apartment is the new plaza hero (12 m, replaces leaning building)',
-  src.includes('MESHY_APT_MAX = 18') && src.includes("loader.load('./apartment.glb'"));
+  src.includes('MESHY_APT_MAX = 8') && src.includes("loader.load('./apartment.glb'"));
 check('burnt-out bus on the avenue (addBurntBus)',
-  src.includes('function addBurntBus(') && src.includes('addBurntBus(2, 150, 0.35)'));
+  src.includes('function addBurntBus(') && src.includes('addBurntBus(2, 50, 0.35)'));
 check('hanging shop banners on avenue lamps',
   src.includes('bannerAnchors') && src.includes('makeBannerTexture'));
 check('tattered flag on the plaza pole',
@@ -387,9 +387,9 @@ check('driving uses the same merged axes (W/S throttle, A/D steer, joystick too)
 check('no shooting from the car (fire guard + soldier hidden while driving)',
   src.includes('if (S.onCar) return; // no shooting from the car') && src.includes('soldier.visible = false; // the soldier is inside the cab'));
 check('reset returns the car to its park spot (PLAY AGAIN)',
-  src.includes('function resetCarToPark()') && src.includes('resetCarToPark();') && src.includes('const CAR_PARK = { x: 0, z: 360, heading: 0 };'));
-check('car parked near spawn on the avenue (0, 360 — Dell finds it immediately)',
-  src.includes('const car = { x: 0, z: 360, heading: 0, speed: 0, turn: 0 };'));
+  src.includes('function resetCarToPark()') && src.includes('resetCarToPark();') && src.includes('const CAR_PARK = { x: 0, z: 120, heading: 0 };'));
+check('car parked near spawn on the avenue (0, 120 — Dell finds it immediately)',
+  src.includes('const car = { x: 0, z: 120, heading: 0, speed: 0, turn: 0 };'));
 check('car + Meshy buildings exposed for headless tests (window.__fc)',
   src.includes('meshyPlots, car, nearCar, boardCar, disembarkCar, carCanGo, assetsDone') &&
   src.includes('get carLoaded() { return carLoaded; }'));

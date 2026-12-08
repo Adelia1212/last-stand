@@ -236,8 +236,8 @@ let started = false, paused = false, gameOver = false, won = false;
 
 // ---------- Config ----------
 const CFG = {
-  worldHalf: 490,            // playable bounds (+-490 m), procedural city is 1000x1000
-  walkSpeed: 5.5, runSpeed: 9.5, // run a touch faster so 1 km crossings don't drag
+  worldHalf: 190,            // playable bounds (+-190 m), procedural city is 400x400 (Dell 2026-12-07: 1000x1000 too heavy, shrunk to 400x400)
+  walkSpeed: 5.5, runSpeed: 9.5, // run a touch faster so crossings don't drag
   crouchSpeed: 2.75, proneSpeed: 1.65, // jongkok / tiarap crawl — slower, lower profile
   jumpVel: 8, gravity: 18, // loncat: v0 8 m/s, g 18 -> ~1.8 m high, ~0.9 s air time
   proneFrame: 3.2, // Prone_Reload frozen frame: lying flat, rifle aimed forward
@@ -256,7 +256,7 @@ const CFG = {
 
 // ---------- State ----------
 const S = {
-  pos: new THREE.Vector3(0, 0, 392),   // player ground position (y = groundY)
+  pos: new THREE.Vector3(0, 0, 152),   // player ground position (y = groundY) — spawn = worldHalf*0.8 = 152
   heading: 0,                            // facing angle; 0 = facing -Z (toward plaza/north)
   camYaw: 0, camPitch: 0, camDodge: 0, camLift: 0,
   camDist: CFG.camDistDefault, camDistTarget: CFG.camDistDefault,
@@ -299,9 +299,9 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 2.1;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xa9c6de, 55, 950); // daytime blue-grey haze (Dell: sky must be blue, not sunset)
-const camera = new THREE.PerspectiveCamera(CFG.fovNormal, window.innerWidth / window.innerHeight, 0.1, 2200);
-const camTarget = new THREE.Vector3(0, 1.6, 392);
+scene.fog = new THREE.Fog(0xa9c6de, 55, 380); // daytime blue-grey haze (Dell: sky must be blue, not sunset) — 400 m map
+const camera = new THREE.PerspectiveCamera(CFG.fovNormal, window.innerWidth / window.innerHeight, 0.1, 900);
+const camTarget = new THREE.Vector3(0, 1.6, 152);
 const cloudSprites = []; // drifting daytime clouds (animated in the main loop)
 
 // Daylight lighting (Dell: sky must be BLUE, not sunset): a high, strong
@@ -314,7 +314,7 @@ sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.camera.left = -520; sun.shadow.camera.right = 520;
 sun.shadow.camera.top = 520; sun.shadow.camera.bottom = -520;
-sun.shadow.camera.far = 1500;
+sun.shadow.camera.far = 600;
 scene.add(sun);
 // Neutral-warm bounce fill so shadow sides stay readable (no shadows, cheap).
 const fillLight = new THREE.DirectionalLight(0xfff0d8, 0.9);
@@ -566,7 +566,7 @@ function mulberry32(seed) {
 
 // ============================================================================
 // PROCEDURAL CITY (fallback — and the playable world until/unless the Meshy
-// battlefield GLB is present). War-torn district, ~1000x1000 m, dusk.
+// battlefield GLB is present). War-torn district, 400x400 m, dusk.
 // ============================================================================
 const procGroup = new THREE.Group();
 scene.add(procGroup);
@@ -579,7 +579,7 @@ scene.add(envGroup);
 // so rubble/wrecks never overlap them; the GLB clones are placed on the
 // reserved plots when the models load (see placeMeshyInstances).
 const meshyPlots = { apartments: [], houses: [] };
-const MESHY_APT_MAX = 18, MESHY_HOUSE_MAX = 150;
+const MESHY_APT_MAX = 8, MESHY_HOUSE_MAX = 40; // 400x400 map: ~48 buildings max (was 18+150=168 on 1000x1000 — too heavy)
 
 // ---------- Enterable interiors (Dell: "where's the fun if you can't go
 // inside") ----------
@@ -624,7 +624,7 @@ const WORLD = { half: CFG.worldHalf, streetHalf: 6, plazaR: 26 };
 const smokeSprites = [];
 
 function makeGroundTexture() {
-  // 2048 canvas over 1000 m (~2 px/m): cracked asphalt, sidewalks, patches,
+  // 2048 canvas over 400 m (~5.1 px/m): cracked asphalt, sidewalks, patches,
   // tire tracks, puddles reflecting the blue sky, scorch stains.
   // Fine markings (crosswalk stripes, lane dashes) are separate merged
   // meshes (buildRoadMarkings) — a texture cannot draw them crisply.
@@ -632,8 +632,8 @@ function makeGroundTexture() {
   const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
   const g = cv.getContext('2d');
   const rnd = mulberry32(7);
-  const toPx = (v) => (v + 500) * 2.048;
-  const streets = [-450, -350, -250, -150, -50, 50, 150, 250, 350, 450];
+  const toPx = (v) => (v + 200) * 5.12;
+  const streets = [-150, -50, 50, 150];
 
   // base concrete — warm light gray-brown so the street reads bright
   // in the daylight sun (Dell: the old ground was near-black).
@@ -671,7 +671,7 @@ function makeGroundTexture() {
   // sidewalk joints
   g.strokeStyle = 'rgba(40,32,24,0.45)'; g.lineWidth = 1;
   for (const v of streets) {
-    for (let p = -496; p < 500; p += 8) {
+    for (let p = -196; p < 200; p += 8) {
       g.beginPath(); g.moveTo(toPx(v) - 15, toPx(p)); g.lineTo(toPx(v) - 8, toPx(p)); g.stroke();
       g.beginPath(); g.moveTo(toPx(v) + 8, toPx(p)); g.lineTo(toPx(v) + 15, toPx(p)); g.stroke();
     }
@@ -681,13 +681,13 @@ function makeGroundTexture() {
   for (const off of [-3.5, 3.5]) {
     g.beginPath();
     for (let y = 0; y <= S; y += 32) {
-      const x = toPx(0) + off * 2.048 + Math.sin(y * 0.004) * 3;
+      const x = toPx(0) + off * 5.12 + Math.sin(y * 0.004) * 3;
       if (y === 0) g.moveTo(x, y); else g.lineTo(x, y);
     }
     g.stroke();
     g.beginPath();
     for (let x = 0; x <= S; x += 32) {
-      const y = toPx(0) + off * 2.048 + Math.sin(x * 0.004) * 3;
+      const y = toPx(0) + off * 5.12 + Math.sin(x * 0.004) * 3;
       if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
     }
     g.stroke();
@@ -696,11 +696,11 @@ function makeGroundTexture() {
   for (let i = 0; i < 90; i++) {
     const vertical = rnd() < 0.5; // road runs N-S (x = street) or E-W (z = street)
     const street = rnd() < 0.25 ? 0 : streets[(rnd() * streets.length) | 0];
-    const along = (rnd() * 2 - 1) * 480;
+    const along = (rnd() * 2 - 1) * 190;
     const lat = (rnd() - 0.5) * 7;
     const px = toPx(vertical ? street + lat : along);
     const pz = toPx(vertical ? along : street + lat);
-    const w = (3 + rnd() * 7) * 2.048, h = (3 + rnd() * 7) * 2.048;
+    const w = (3 + rnd() * 7) * 5.12, h = (3 + rnd() * 7) * 5.12;
     g.fillStyle = 'rgba(42,36,28,0.45)';
     g.fillRect(px - w / 2, pz - h / 2, w, h);
     g.strokeStyle = 'rgba(150,140,125,0.25)'; g.lineWidth = 1;
@@ -710,11 +710,11 @@ function makeGroundTexture() {
   for (let i = 0; i < 26; i++) {
     const vertical = rnd() < 0.5;
     const street = rnd() < 0.3 ? 0 : streets[(rnd() * streets.length) | 0];
-    const along = (rnd() * 2 - 1) * 460;
+    const along = (rnd() * 2 - 1) * 190;
     const lat = (rnd() - 0.5) * 6;
     const px = toPx(vertical ? street + lat : along);
     const pz = toPx(vertical ? along : street + lat);
-    const rx = (1.5 + rnd() * 3.5) * 2.048, ry = (1 + rnd() * 2) * 2.048;
+    const rx = (1.5 + rnd() * 3.5) * 5.12, ry = (1 + rnd() * 2) * 5.12;
     const gr = g.createRadialGradient(px, pz, 1, px, pz, rx);
     gr.addColorStop(0, 'rgba(90,130,170,0.85)');
     gr.addColorStop(0.75, 'rgba(70,110,150,0.65)');
@@ -735,7 +735,7 @@ function makeGroundTexture() {
   }
   // scorch + oil stains
   for (let i = 0; i < 90; i++) {
-    const x = rnd() * S, y = rnd() * S, r = (6 + rnd() * 22) * 2.048;
+    const x = rnd() * S, y = rnd() * S, r = (6 + rnd() * 22) * 5.12;
     const gr = g.createRadialGradient(x, y, 2, x, y, r);
     gr.addColorStop(0, 'rgba(18,14,10,0.6)'); gr.addColorStop(1, 'rgba(18,14,10,0)');
     g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
@@ -841,7 +841,7 @@ function buildProceduralCity() {
   const spawnZ = WORLD.half * 0.8; // player spawn is (0, spawnZ) — keep it clear
   // Ground
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(1000, 1000),
+    new THREE.PlaneGeometry(400, 400),
     new THREE.MeshStandardMaterial({ map: makeGroundTexture(), roughness: 0.95, metalness: 0 }));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
@@ -855,12 +855,12 @@ function buildProceduralCity() {
   // procedural box buildings). Plots are the same 50 m grid as before, but
   // instead of a canvas-facade box, each built plot is RESERVED here for a
   // Meshy GLB clone (placed when the models load — see placeMeshyInstances).
-  // Apartments (12 m) go central + avenue-adjacent, capped at 18; houses
-  // (3.5 m, scaled 1.5x) fill the residential plots, capped at 150. The
+  // Apartments (12 m) go central + avenue-adjacent, capped at 8; houses
+  // (3.5 m, scaled 1.5x) fill the residential plots, capped at 40. The
   // rest stay empty lots with rubble — a ruined city has gaps. Performance:
   // clones share the two loaded geometries (stored once), and Three.js
   // frustum-culls each instance, so only the buildings in view are drawn.
-  const coords = [-475, -425, -375, -325, -275, -225, -175, -125, -75, -25, 25, 75, 125, 175, 225, 275, 325, 375, 425, 475];
+  const coords = [-175, -125, -75, -25, 25, 75, 125, 175];
   let aptCount = 0, houseCount = 0;
   for (const bx of coords) {
     for (const bz of coords) {
@@ -869,7 +869,7 @@ function buildProceduralCity() {
       if (rnd() < 0.30) continue; // empty lot -> rubble only
       const d = Math.hypot(bx, bz);
       const nearAvenue = Math.abs(bx) <= 25 || Math.abs(bz) <= 25;
-      if (aptCount < MESHY_APT_MAX && ((d < 200 && rnd() < 0.55) || (nearAvenue && rnd() < 0.45))) {
+      if (aptCount < MESHY_APT_MAX && ((d < 80 && rnd() < 0.55) || (nearAvenue && rnd() < 0.45))) {
         meshyPlots.apartments.push({ x: bx, z: bz, rot: (rnd() < 0.5 ? 0 : Math.PI / 2) + (rnd() - 0.5) * 0.2, h: 12 });
         aptCount++;
       } else if (houseCount < MESHY_HOUSE_MAX) {
@@ -895,10 +895,10 @@ function buildProceduralCity() {
     .map((p) => ({ cx: p.x, cz: p.z, h: p.h }));
   // HERO: burnt-out bus slewed across the central avenue — the street's
   // big landmark (solid, blocks the avenue like the reference's wreck).
-  addBurntBus(2, 150, 0.35);
+  addBurntBus(2, 50, 0.35);
   // Rubble piles in empty lots + random street debris
-  for (let i = 0; i < 26; i++) {
-    const x = (rnd() * 2 - 1) * 470, z = (rnd() * 2 - 1) * 470;
+  for (let i = 0; i < 12; i++) {
+    const x = (rnd() * 2 - 1) * 170, z = (rnd() * 2 - 1) * 170;
     if (Math.hypot(x, z) < 34) continue;
     if (Math.hypot(x, z - spawnZ) < 14) continue; // keep the spawn clear
     if (obstacleAt(x, z) || inReservedPlot(x, z)) continue;
@@ -907,15 +907,15 @@ function buildProceduralCity() {
   // Wrecked cars (solid) — faded paint colours, incl. a blue one like the
   // reference's wreck (colour variety against the warm orange scene).
   const carColors = [0x4a2c1c, 0x2e2a26, 0x3c342a, 0x1f1c1a, 0x2e4a5a, 0x2a5a4a];
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < 10; i++) {
     const onAvenue = rnd() < 0.5;
-    const x = onAvenue ? (rnd() - 0.5) * 8 : (rnd() * 2 - 1) * 470;
-    const z = onAvenue ? (rnd() * 2 - 1) * 470 : (rnd() - 0.5) * 8;
+    const x = onAvenue ? (rnd() - 0.5) * 8 : (rnd() * 2 - 1) * 170;
+    const z = onAvenue ? (rnd() * 2 - 1) * 170 : (rnd() - 0.5) * 8;
     if (Math.hypot(x, z) < 32 || Math.hypot(x, z - spawnZ) < 14 || obstacleAt(x, z) || inReservedPlot(x, z)) continue;
     addWreckedCar(x, z, rnd() * Math.PI * 2, carColors[i % carColors.length]);
   }
   // Sandbag barriers (solid) — rings around the plaza + street chokepoints
-  // across the whole map (avenues at 60 m and 250 m, both axes)
+  // across the whole map (avenues at 60 m and 100 m, both axes)
   const sandMat = new THREE.MeshStandardMaterial({ color: 0x8a7a55, roughness: 1 });
   for (let a = 0; a < 8; a++) {
     const ang = (a / 8) * Math.PI * 2 + 0.4;
@@ -923,7 +923,7 @@ function buildProceduralCity() {
   }
   for (const [x, z, rot] of [
     [0, 60, 0], [0, -60, 0], [60, 0, Math.PI / 2], [-60, 0, Math.PI / 2],
-    [0, 250, 0], [0, -250, 0], [250, 0, Math.PI / 2], [-250, 0, Math.PI / 2],
+    [0, 100, 0], [0, -100, 0], [100, 0, Math.PI / 2], [-100, 0, Math.PI / 2],
   ]) {
     addSandbags(x, z, rot, sandMat);
   }
@@ -1180,7 +1180,7 @@ function buildStreetLamps() {
   const glowSpots = [];
   const lampSpots = [];
   const bannerAnchors = []; // shop banners hung from avenue lamp arms
-  for (let v = -450; v <= 450; v += 90) {
+  for (let v = -150; v <= 150; v += 75) {
     lampSpots.push([8.5, v, Math.PI]); lampSpots.push([-8.5, v, 0]);
     lampSpots.push([v, 8.5, -Math.PI / 2]); lampSpots.push([v, -8.5, Math.PI / 2]);
   }
@@ -1212,9 +1212,9 @@ function buildStreetLamps() {
     }
     // Shop banners hang from avenue lamp arms (vivid colour along the hero
     // street — the reference's life). Only on avenue lamps, a few spots.
-    if (Math.abs(lx) === 8.5 && [-270, -90, 90, 270].includes(lz)) {
+    if (Math.abs(lx) === 8.5 && [-75, 75].includes(lz)) {
       const anchor = new THREE.Vector3(1.6, 6.4, 0).applyMatrix4(m);
-      bannerAnchors.push({ pos: anchor, variant: ((lz + 450) / 90) % 3 });
+      bannerAnchors.push({ pos: anchor, variant: ((lz + 150) / 75) % 3 });
     }
     addCircleObstacle(lx, lz, 0.35, 6.5);
   }
@@ -1301,7 +1301,7 @@ function buildRoadMarkings() {
     geos.push(geo);
   }
   const rnd = mulberry32(2027);
-  const cross = [-450, -350, -250, -150, -50, 50, 150, 250, 350, 450];
+  const cross = [-150, -50, 50, 150];
   for (const v of cross) {
     // crosswalk across the x=0 avenue (stripes long in Z, spaced along X)
     for (let sx = -5.4; sx <= 5.4; sx += 1.35) {
@@ -1315,7 +1315,7 @@ function buildRoadMarkings() {
     }
   }
   // avenue centre dashes (skip near crosswalks)
-  for (let d = -480; d <= 480; d += 24) {
+  for (let d = -180; d <= 180; d += 24) {
     const nearCross = cross.some((v) => Math.abs(d - v) < 7);
     if (nearCross) continue;
     stripe(0, d, 0.5, 6, 0);
@@ -1334,11 +1334,11 @@ function buildPuddles() {
   // a sharp specular glint from the high daylight sun. One merged mesh.
   const rnd = mulberry32(5150);
   const geos = [];
-  const streets = [-450, -350, -250, -150, -50, 50, 150, 250, 350, 450];
+  const streets = [-150, -50, 50, 150];
   for (let i = 0; i < 14; i++) {
     const vertical = rnd() < 0.5;
     const street = rnd() < 0.3 ? 0 : streets[(rnd() * streets.length) | 0];
-    const along = (rnd() * 2 - 1) * 460;
+    const along = (rnd() * 2 - 1) * 180;
     const lat = (rnd() - 0.5) * 7;
     const x = vertical ? street + lat : along;
     const z = vertical ? along : street + lat;
@@ -1363,12 +1363,12 @@ function buildDebrisScatter() {
   // vertex-colored (concrete gray, rust, brick). Non-solid (too small).
   const rnd = mulberry32(31337);
   const geos = [];
-  const streets = [-450, -350, -250, -150, -50, 50, 150, 250, 350, 450];
+  const streets = [-150, -50, 50, 150];
   const shades = [0x4a4238, 0x6a3a1a, 0x5a4a3a, 0x3a332c];
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 180; i++) {
     const vertical = rnd() < 0.5;
     const street = streets[(rnd() * streets.length) | 0];
-    const along = (rnd() * 2 - 1) * 470;
+    const along = (rnd() * 2 - 1) * 180;
     const x = vertical ? street + (rnd() - 0.5) * 10 : along;
     const z = vertical ? along : street + (rnd() - 0.5) * 10;
     if (Math.hypot(x, z) < 30) continue;
@@ -1914,13 +1914,13 @@ function loadMeshyBuildings() {
 // ground (y=0), so the group sits at 0.5 * CAR_SCALE and no terrain tilt.
 // E key / CAR button to board, W/S throttle/reverse, A/D steer — the SAME
 // merged keyboard + joystick axes as on-foot movement (one code path).
-// Parked at (0, 360) on the avenue, right in front of the spawn, so Dell
+// Parked at (0, 120) on the avenue, right in front of the spawn, so Dell
 // finds it immediately. Solid when parked (circle obstacle); the obstacle
 // is removed while driving and the car collides via carCanGo instead.
 // ============================================================================
 const CAR_SCALE = 2.3;
-const car = { x: 0, z: 360, heading: 0, speed: 0, turn: 0 };
-const CAR_PARK = { x: 0, z: 360, heading: 0 };
+const car = { x: 0, z: 120, heading: 0, speed: 0, turn: 0 };
+const CAR_PARK = { x: 0, z: 120, heading: 0 };
 let carObstacle = null;
 function addCarObstacle() {
   if (carObstacle) return;
@@ -2057,7 +2057,7 @@ const enemyShootMeshes = []; // meshes the player can hit
 
 function rebuildEnemySpawns() {
   const h = WORLD.half;
-  // 19 spawn points spread over the whole 1 km map: corners, edge midpoints,
+  // 19 spawn points spread over the whole 400 m map: corners, edge midpoints,
   // mid-ring districts and near-plaza, so the player meets enemies in every
   // district instead of one corner.
   enemySpawns = [
@@ -2326,7 +2326,7 @@ function fire() {
   // is excluded from every raycast (firstRealHit) — he can never be hit by
   // his own fire.
   raycaster.setFromCamera(dir, camera);
-  raycaster.far = 400; // scoped long-range shots across the 1 km map
+  raycaster.far = 400; // scoped long-range shots across the 400 m map
   const camEHit = firstRealHit(raycaster.intersectObjects(enemyShootMeshes, false));
   const camWHit = firstRealHit(raycaster.intersectObjects([procGroup, envGroup], true));
   let aimPt;
