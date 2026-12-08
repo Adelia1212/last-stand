@@ -1561,7 +1561,11 @@ function sampleClipTrack(track, t) {
 // The result is baked to a 1-key clip, so it is a true frozen pose. No GLB
 // changes; the rifle keeps RIFLE_SCALE (37.2) and rotation.y = PI.
 // Pitch a 1-key quaternion track by `deg` about its local X axis.
+// Defensive: non-quaternion tracks (position/scale) are returned
+// unchanged — feeding a 3-value track into quaternion math corrupts it
+// into NaN and blanks the scene.
 function pitchTrackQuat(track, deg) {
+  if (!track.name.endsWith('.quaternion')) return track;
   const a = THREE.MathUtils.degToRad(deg) / 2;
   const corr = new THREE.Quaternion(Math.sin(a), 0, 0, Math.cos(a));
   const v = track.values;
@@ -1573,7 +1577,6 @@ function buildIdleHybridClip(aimClip, chargeClip, chargeTime) {
   const aimTracks = new Map(aimClip.tracks.map((tr) => [tr.name, tr]));
   const UPPER = /(Spine|Neck|Head|Shoulder|Arm|Hand|headfront)/;
   const SPINE_CHAIN = /(Spine|Spine1|Spine2)/;
-  const SHOULDER = /(LeftShoulder|RightShoulder)/;
   const tracks = [];
   for (const tr of aimClip.tracks) {
     let src = null, srcT = 0;
@@ -1583,10 +1586,13 @@ function buildIdleHybridClip(aimClip, chargeClip, chargeTime) {
     }
     let sampled = sampleClipTrack(src || tr, src ? srcT : 0);
     // Straighten the torso (see header): Spine ROOT only, shoulders
-    // compensate so the barrel stays level.
+    // compensate so the barrel stays level. Quaternion tracks ONLY —
+    // the shoulder regex must not match .position/.scale tracks (their
+    // 3-value arrays would corrupt into NaN quaternions and blank the
+    // scene — that broke the live game in b9c2967).
     if (/Spine\.quaternion$/.test(tr.name) && !/Spine1|Spine2/.test(tr.name)) {
       sampled = pitchTrackQuat(sampled, -10.9);
-    } else if (SHOULDER.test(tr.name)) {
+    } else if (/Shoulder\.quaternion$/.test(tr.name)) {
       sampled = pitchTrackQuat(sampled, 17.2);
     }
     tracks.push(sampled);
