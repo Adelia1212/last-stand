@@ -36,13 +36,16 @@ if (m) {
 }
 
 // 2. required files
-for (const f of ['soldier-rigged.glb', 'three.module.js', 'GLTFLoader.js', 'BufferGeometryUtils.js',
+for (const f of ['soldier-new.glb', 'rifle.glb', 'three.module.js', 'GLTFLoader.js', 'BufferGeometryUtils.js',
   'apartment.glb', 'house.glb', 'car.glb']) {
   check(`file exists: ${f}`, fs.existsSync(path.join(GAME, f)));
 }
-const glb = fs.statSync(path.join(GAME, 'soldier-rigged.glb'));
-check('soldier-rigged.glb non-trivial size (>1 MB)', glb.size > 1_000_000, glb.size + ' bytes');
-check('soldier-rigged.glb magic header', fs.readFileSync(path.join(GAME, 'soldier-rigged.glb')).subarray(0, 4).toString() === 'glTF');
+const glb = fs.statSync(path.join(GAME, 'soldier-new.glb'));
+check('soldier-new.glb non-trivial size (>1 MB)', glb.size > 1_000_000, glb.size + ' bytes');
+check('soldier-new.glb magic header', fs.readFileSync(path.join(GAME, 'soldier-new.glb')).subarray(0, 4).toString() === 'glTF');
+const rifleGlb = fs.statSync(path.join(GAME, 'rifle.glb'));
+check('rifle.glb non-trivial size (>1 MB)', rifleGlb.size > 1_000_000, rifleGlb.size + ' bytes');
+check('rifle.glb magic header', fs.readFileSync(path.join(GAME, 'rifle.glb')).subarray(0, 4).toString() === 'glTF');
 check('apartment.glb non-trivial size (>1 MB)', fs.statSync(path.join(GAME, 'apartment.glb')).size > 1_000_000, fs.statSync(path.join(GAME, 'apartment.glb')).size + ' bytes');
 check('apartment.glb magic header', fs.readFileSync(path.join(GAME, 'apartment.glb')).subarray(0, 4).toString() === 'glTF');
 check('house.glb non-trivial size (>1 MB)', fs.statSync(path.join(GAME, 'house.glb')).size > 1_000_000, fs.statSync(path.join(GAME, 'house.glb')).size + ' bytes');
@@ -422,27 +425,45 @@ check('enemies never spawn inside a room (spawn filter)',
 check('interiors exposed for headless tests (window.__fc)',
   src.includes('interiorAt, enterableInteriors'));
 
-// 15. Phase 2 — rigged soldier (Dell: "agar ga kaku" — the soldier must move
-//    with real Meshy-rigged animations, not the procedural bob; plus prone +
-//    jump + crouch, PC keys AND mobile buttons on the SAME code path.
-//    Nose fix: Meshy's auto-rig put the chin on RightHand (Pinocchio beak in
-//    Walking/Jump, seen by Dell in the Meshy viewer); fix-skinning.js
-//    reassigned the chin to Head — verified by LBS (chin tracks the head in
-//    every clip) and by renders (fixed-walk-head*.png: normal face, no spike).
+// 15. New unarmed soldier + separate rifle (Dell: old fused-rifle soldier
+//    ABANDONED — the rifle skinning was unfixable (giant triangle in the
+//    Phase 2 "fix"). New approach: unarmed soldier (empty hands) + separate
+//    M4 parented to the right-hand bone. 12 clips incl. Idle_02,
+//    Standing_Reload, Crouch_Walk_Left_with_Gun_inplace. Face verified
+//    normal in bind + Walking (no Pinocchio nose — this model has NO finger
+//    joints, so the old chin-on-hand defect cannot exist; the chin check
+//    below still runs as a guard).
 (function () {
-  const rigged = path.join(GAME, 'soldier-rigged.glb');
+  const rigged = path.join(GAME, 'soldier-new.glb');
   const buf = fs.readFileSync(rigged);
   const jlen = buf.readUInt32LE(12);
   const j = JSON.parse(buf.slice(20, 20 + jlen).toString());
   const binStart = 20 + jlen + 8;
-  check('rigged soldier GLB: 1 skin, 28 joints (real Mixamo skeleton)',
-    (j.skins || []).length === 1 && j.skins[0].joints.length === 28);
+  check('new soldier GLB: 1 skin, 24 joints (real Mixamo skeleton)',
+    (j.skins || []).length === 1 && j.skins[0].joints.length === 24);
   const clipNames = (j.animations || []).map((a) => a.name);
-  check('rigged soldier GLB: all 9 animation clips present',
-    ['Running', 'Walking', 'Crouch_Walk_Left_with_Gun_inplace', 'Idle', 'Prone_Reload',
-      'Regular_Jump', 'Rifle_Aim_Turn_Right', 'Standing_Reload',
-      'Walk_Forward_While_Shooting'].every((n) => clipNames.includes(n)),
+  check('new soldier GLB: all 12 animation clips present',
+    ['Running', 'Walking', 'Archery_Shot_2', 'Idle_02', 'Prone_Reload',
+      'Regular_Jump', 'Rifle_Aim_Turn_Right', 'Rifle_Charge',
+      'Walk_Forward_While_Shooting', 'Crouch_Walk_Left_with_Gun_inplace',
+      'Standing_Reload', 'Walk_Left_with_Gun_inplace'].every((n) => clipNames.includes(n)),
     clipNames.join(', '));
+  // Rifle GLB: static prop, no skin/anim, ~150K faces after simplify.
+  const rbuf = fs.readFileSync(path.join(GAME, 'rifle.glb'));
+  const rjlen = rbuf.readUInt32LE(12);
+  const rj = JSON.parse(rbuf.slice(20, 20 + rjlen).toString());
+  let rtris = 0;
+  (rj.meshes || []).forEach((mm) => mm.primitives.forEach((p) => {
+    if (p.indices !== undefined) rtris += rj.accessors[p.indices].count / 3;
+  }));
+  check('rifle GLB: static (no skin, no animations), simplified < 300K faces',
+    (rj.skins || []).length === 0 && (rj.animations || []).length === 0 && rtris < 300000,
+    Math.round(rtris) + ' faces');
+  check('rifle GLB: bbox length 2.42 m (scaled to 0.9 m in code)',
+    (() => {
+      const a = rj.accessors[rj.meshes[0].primitives[0].attributes.POSITION];
+      return Math.abs((a.max[0] - a.min[0]) - 2.418) < 0.01;
+    })());
   check('rigged soldier GLB: skinned mesh (JOINTS_0 + WEIGHTS_0)',
     j.meshes[0].primitives[0].attributes.JOINTS_0 !== undefined &&
     j.meshes[0].primitives[0].attributes.WEIGHTS_0 !== undefined);
@@ -477,16 +498,17 @@ check('interiors exposed for headless tests (window.__fc)',
       }
     }
   }
-  check('nose fix survived optimization: no chin vert still hand-weighted (>0.5)',
+  check('new soldier: no chin vert hand-weighted (>0.5) — face-defect guard',
     bad === 0, bad + ' verts still hand-weighted');
 })();
 
-// 15b. Phase 2 integration (source invariants)
-check('loadSoldier loads the RIGGED soldier (soldier-rigged.glb)',
-  src.includes("loader.load('./soldier-rigged.glb'"));
-check('AnimationMixer wired at load (mixer + clips + 7 state actions)',
+// 15b. New-soldier integration (source invariants)
+check('loadSoldier loads the NEW soldier (soldier-new.glb)',
+  src.includes("loader.load('./soldier-new.glb'"));
+check('AnimationMixer wired at load (mixer + clips + 8 state actions)',
   src.includes('new THREE.AnimationMixer(soldierMesh)') &&
   src.includes('soldierMixer.clipAction') &&
+  src.includes("soldierActions.idle = soldierMixer.clipAction(soldierClips['Standing_Reload'].clone())") &&
   src.includes("soldierActions.walk = mk('Walk_Forward_While_Shooting')") &&
   src.includes("soldierActions.run = mk('Running')") &&
   src.includes("soldierActions.crouch = mk('Crouch_Walk_Left_with_Gun_inplace')") &&
@@ -494,17 +516,41 @@ check('AnimationMixer wired at load (mixer + clips + 7 state actions)',
   src.includes("soldierActions.jump = mk('Regular_Jump')") &&
   src.includes("soldierActions.aim = mk('Rifle_Aim_Turn_Right')") &&
   src.includes("soldierActions.reload = mk('Standing_Reload')"));
-check('root motion stripped: Jump hips translation + Aim hips rotation/translation',
-  src.includes("stripHipsTrack(soldierClips['Regular_Jump'], 'translation')") &&
-  src.includes("stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'translation')") &&
-  src.includes("stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'rotation')"));
-check('animation state machine (updateSoldierAnim: prone > jump > reload > crouch > aim > run > walk > bind)',
+check('root motion stripped with REAL Three.js suffixes: Jump hips position + Aim hips position/quaternion + Standing_Reload hips position/quaternion',
+  src.includes("stripHipsTrack(soldierClips['Regular_Jump'], 'position')") &&
+  src.includes("stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'position')") &&
+  src.includes("stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'quaternion')") &&
+  src.includes("stripHipsTrack(soldierClips['Standing_Reload'], 'position')") &&
+  src.includes("stripHipsTrack(soldierClips['Standing_Reload'], 'quaternion')") &&
+  !src.includes("stripHipsTrack(soldierClips['Regular_Jump'], 'translation')") &&
+  !src.includes("stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'translation')") &&
+  !src.includes("stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'rotation')"));
+check('idle reuses Standing_Reload frozen (Dell: Idle_02 does not fit a rifle soldier; idle frozen at CFG.idleFrame, reload still plays the full clip)',
+  src.includes('idleFrame: 0') &&
+  src.includes("else if (state === 'idle') { next.time = CFG.idleFrame; next.paused = true; }") &&
+  src.includes("for (const k of ['jump', 'reload', 'prone', 'idle'])"));
+check('stripHipsTrack matches the SANITIZED bone name (GLTFLoader strips ":" -> mixamorigHips)',
+  src.includes("endsWith('Hips')") && src.includes('mixamorigHips') &&
+  !/t\.name === 'mixamorig:Hips\.' \+ path/.test(src));
+check('rifle attached to the right-hand bone (loadRifle: RightHand + RIFLE_SCALE + muzzle on rifle)',
+  src.includes('function loadRifle()') &&
+  src.includes("loader.load('./rifle.glb'") &&
+  src.includes('/RightHand$/.test(o.name)') &&
+  src.includes('RIFLE_SCALE') &&
+  src.includes('muzzleAnchor.position.set(-1.21, 0.6, 0)') &&
+  src.includes('hand.add(rifleMesh)'));
+check('rifle always visible (idle is now a proper two-handed rifle hold via Standing_Reload frozen, so no empty-hand idle to hide it in)',
+  src.includes('function updateRiflePose(state)') &&
+  src.includes('rifleMesh.visible = true') &&
+  src.includes('updateRiflePose(state)') &&
+  src.includes('updateRiflePose(soldierAnimState)'));
+check('animation state machine (updateSoldierAnim: prone > jump > reload > crouch > aim > run > walk > idle)',
   src.includes('function updateSoldierAnim()') &&
   src.includes("if (S.prone) st = 'prone'") &&
   src.includes("else if (S.jumping) st = 'jump'") &&
   src.includes("else if (S.reloading) st = 'reload'") &&
   src.includes("else if (S.crouched) st = 'crouch'") &&
-  src.includes("else st = 'bind'"));
+  src.includes("else st = 'idle'"));
 check('mixer advances every frame (animate loop, only while playing)',
   src.includes('if (soldierMixer) soldierMixer.update(dt);'));
 check('procedural walk bob REMOVED (no stepPhase bob on the wrapper)',

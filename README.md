@@ -45,15 +45,21 @@ checks; kills, ammo, health and enemies-left are in the HUD.
 
 ## Soldier
 
-`./soldier.glb` (26.5 MB, simplified Meshy soldier with scoped M4).
-Verified: single static mesh, 1.90 m, no skeleton/anims; model forward is
-+X (confirmed by render), so the wrapper uses `rotation.y = heading - PI/2`.
-Fingers/head/feet verified correct (no mitten hands).
+`./soldier-new.glb` (16.9 MB, Meshy unarmed soldier, 1.80 m, 24 joints,
+12 animations) + `./rifle.glb` (12.1 MB, separate M4 with telescopic
+scope, 0.9 m after scale). The rifle is parented to the right-hand bone
+(`mixamorigRightHand`) so it follows the hand in every clip; the Mixamo
+armature is authored in centimetres (scale 0.01), so the rifle is scaled
+37.2x to compensate. Idle reuses `Standing_Reload` frozen at frame 0
+(a proper two-handed rifle hold — the generic `Idle_02` empty-hand idle
+does not fit a rifle soldier); the reload button still plays the full
+`Standing_Reload` clip. Face verified normal (no Pinocchio nose),
+fingers/head/feet correct.
 
 ## Tests
 
 ```bash
-node test-frontline.js   # 117 static checks: syntax, files, invariants
+node test-frontline.js   # 190 static checks: syntax, files, invariants
 node shot-visual.js      # headless load + fresh title/gameplay screenshots
 node test-move.js        # headless movement/fire/spawn regression check
 node test-scope.js       # headless scope toggle / zoom 2x-6x check
@@ -121,7 +127,9 @@ against the bright sky. Screenshots for this version are the v4-biru files
 `title-bg.png` (1280×720, 647 KB) is the loading + title screen background,
 like FISHING SURVIVAL's loading-bg.png. It is a composite of two real
 in-game assets, not a stock photo: the Meshy soldier re-rendered from
-`game/soldier.glb` with a transparent background (`soldier-alpha.png`,
+`game/soldier.glb` (the OLD soldier — the title background still shows
+him; Dell loved it and has not decided whether to replace it with the
+new unarmed soldier) with a transparent background (`soldier-alpha.png`,
 via `soldier-shot-alpha.html` + `render-soldier-alpha.js`), placed large
 on the right aiming left across the frame, over a clean blue-sky city
 frame captured headless from the game itself (`city-backdrop-raw.png`,

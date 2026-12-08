@@ -241,6 +241,7 @@ const CFG = {
   crouchSpeed: 2.75, proneSpeed: 1.65, // jongkok / tiarap crawl — slower, lower profile
   jumpVel: 8, gravity: 18, // loncat: v0 8 m/s, g 18 -> ~1.8 m high, ~0.9 s air time
   proneFrame: 3.2, // Prone_Reload frozen frame: lying flat, rifle aimed forward
+  idleFrame: 0, // Standing_Reload frozen frame for idle: standing, both hands on the rifle, barrel forward (Dell: Idle_02 does not fit a rifle soldier, so idle reuses the reload clip frozen — the reload button still plays the full clip)
   magSize: 30, reloadTime: 1.6, fireInterval: 0.12,
   enemyTotal: 10, enemyMaxAlive: 5, enemyHP: 100, playerHP: 100,
   enemyRange: 46, enemyDamage: 8,
@@ -1463,21 +1464,22 @@ function tryLoadMeshyEnv() {
 }
 
 // ============================================================================
-// SOLDIER — ./soldier-rigged.glb (Phase 2: Meshy-rigged, 28 joints, 9 clips).
-// Model forward is +Z (verified by render: camera at +Z sees his front, and
-// the rig input was rotated -90 deg about Y so the face points +Z), so the
-// wrapper rotates with NO offset: rotation.y = heading maps local +Z to the
-// movement heading. Feet at y=0 in the GLB (bbox minY 0), so NO +0.95 offset
-// inside the wrapper — the wrapper sits on the ground, mesh at y=0.
-// NOSE FIX (Dell: "hidung Pinocchio" in Walking + Jump, Meshy viewer):
-// Meshy's auto-rig misplaced the RightHandMiddle4 finger joint (0.47 m long,
-// ending at the chin), so proximity skinning put the whole chin/lower face
-// (y 1.55-1.67) on mixamorig:RightHand — the hand swings in every clip and
-// drags the chin down/up into a beak (LBS: chin y 1.63 -> 0.90 in Walking).
-// fix-skinning.js reassigned the chin slab to Head + decontaminated the
-// hands; verified by LBS (chin now tracks the head in every clip) and by
-// renders (fixed-walk-head*.png: normal face, no spike). The GLB in the
-// game is the FIXED + texture-optimized version (soldier-rigged-opt.glb).
+// SOLDIER — ./soldier-new.glb (new unarmed soldier, 24 joints, 12 clips).
+// Model forward is +Z (verified by render: camera at +Z sees his front),
+// so the wrapper rotates with NO offset: rotation.y = heading maps local
+// +Z to the movement heading. Feet at y=0 in the GLB (bbox minY 0), so NO
+// +0.95 offset inside the wrapper — the wrapper sits on the ground, mesh
+// at y=0. UNARMED: empty hands, no fused rifle — the separate M4
+// (./rifle.glb) is parented to the right-hand bone and follows it in every
+// clip. Face verified normal in bind + Walking (no Pinocchio nose — the
+// old fused-rifle soldier's chin defect came from a misplaced finger
+// joint; this model has NO finger joints, so no such defect exists).
+// Idle uses the Idle_02 clip (the bind pose is an A-pose, arms out —
+// wrong for idle). All 12 clips: Running, Walking, Archery_Shot_2
+// (unused — bow), Idle_02, Prone_Reload, Regular_Jump,
+// Rifle_Aim_Turn_Right, Rifle_Charge, Walk_Forward_While_Shooting,
+// Crouch_Walk_Left_with_Gun_inplace, Standing_Reload,
+// Walk_Left_with_Gun_inplace (strafe-left, unused for now).
 // ============================================================================
 let soldier = null;         // wrapper group (positioned on the ground)
 let soldierMesh = null;     // the rigged GLB scene (skinned mesh + skeleton)
@@ -1503,19 +1505,43 @@ let soldierReloadScale = 1; // Standing_Reload timeScale: clip length / CFG.relo
 //    (hips stay within ~0.1 m), so their small bobs are kept as-is.
 function stripHipsTrack(clip, path) {
   if (!clip) return;
-  const i = clip.tracks.findIndex((t) => t.name === 'mixamorig:Hips.' + path);
+  // Track names use the SANITIZED bone name: GLTFLoader strips ':' (a
+  // reserved track-binding char) via PropertyBinding.sanitizeNodeName, so
+  // the Hips bone is 'mixamorigHips' in the scene and its tracks are
+  // 'mixamorigHips.position' / '.quaternion' — Three.js uses '.position'
+  // and '.quaternion', NOT '.translation' / '.rotation' (the old names
+  // silently stripped NOTHING). Match by the node part ending in 'Hips' —
+  // unique: no other joint name ends in 'Hips' — plus the path suffix.
+  const suffix = '.' + path;
+  const i = clip.tracks.findIndex((t) => {
+    if (!t.name.endsWith(suffix)) return false;
+    return t.name.slice(0, -suffix.length).endsWith('Hips');
+  });
   if (i >= 0) clip.tracks.splice(i, 1);
 }
 
 // Animation state machine — ONE active action at a time, crossfaded 0.15 s.
-// 'bind' = no clip, the rifle-ready bind pose (the generic Idle clip bows
-// the head and turns the body, so it is NOT used). States: bind (idle),
-// walk (Walk_Forward_While_Shooting — tactical aim-walk, also moving+shoot),
-// run (Running), crouch (Crouch_Walk_Left_with_Gun), prone (Prone_Reload
-// FROZEN at CFG.proneFrame — lying flat, rifle forward, can shoot), jump
+// States: idle (Idle_02), walk (Walk_Forward_While_Shooting — tactical
+// aim-walk, also moving+shoot), run (Running), crouch
+// (Crouch_Walk_Left_with_Gun_inplace), prone (Prone_Reload FROZEN at
+// CFG.proneFrame — lying flat, rifle forward, can shoot), jump
 // (Regular_Jump, one-shot, time-scaled to the physics arc), aim
 // (Rifle_Aim_Turn_Right, stationary scoped/firing), reload
 // (Standing_Reload, one-shot, time-scaled to CFG.reloadTime).
+// Rifle visibility per animation state (Dell: do NOT attach the rifle
+// when the soldier is standing upright — it looked like offering bread —
+// attach it when he is in the Rifle Aim Turn Right pose). The rifle is
+// hidden in idle (standing) and shown in every gun/action pose (aim /
+// walk-shoot / run / reload / crouch / prone / jump). The muzzle anchor
+// The rifle is always visible now: idle reuses Standing_Reload frozen
+// (a proper two-handed rifle hold — Dell), so there is no empty-hand
+// idle state left to hide it in. updateRiflePose stays as the single
+// place that owns rifle visibility, in case a state ever needs it hidden.
+function updateRiflePose(state) {
+  if (rifleMesh) rifleMesh.visible = true;
+}
+// 'bind' is kept as a no-clip fallback only (used while the soldier is
+// still loading).
 function setSoldierAnim(state) {
   if (!soldierMixer || soldierAnimState === state) return;
   const prev = soldierActions[soldierAnimState];
@@ -1524,19 +1550,21 @@ function setSoldierAnim(state) {
   if (next) {
     next.reset();
     if (state === 'prone') { next.time = CFG.proneFrame; next.paused = true; }
+    else if (state === 'idle') { next.time = CFG.idleFrame; next.paused = true; }
     else next.paused = false;
     if (state === 'jump') next.timeScale = soldierJumpScale;
     if (state === 'reload') next.timeScale = soldierReloadScale;
     next.setEffectiveWeight(1).fadeIn(0.15).play();
   }
   soldierAnimState = state;
+  updateRiflePose(state);
 }
 // Pick the clip for the current game state (priority: prone > jump > reload
 // > crouch > moving+shoot > aim > run > walk > bind-idle). Called every
 // frame from updatePlayer — the SAME state drives PC and mobile.
 function updateSoldierAnim() {
   if (!soldierMixer) return;
-  if (S.onCar) { setSoldierAnim('bind'); return; }
+  if (S.onCar) { setSoldierAnim('idle'); return; }
   let st;
   if (S.prone) st = 'prone';
   else if (S.jumping) st = 'jump';
@@ -1546,7 +1574,7 @@ function updateSoldierAnim() {
   else if (S.scoped || S.firing) st = 'aim';
   else if (S.running && S.moving) st = 'run';
   else if (S.moving) st = 'walk';
-  else st = 'bind';
+  else st = 'idle';
   setSoldierAnim(st);
 }
 // --- stance controls (PC keys + mobile buttons call THE SAME functions) ---
@@ -1593,7 +1621,7 @@ const SOLDIER_ROUGHNESS = 0.95; // cloth/skin are matte, not glossy
 
 function loadSoldier() {
   const loader = new GLTFLoader();
-  loader.load('./soldier-rigged.glb',
+  loader.load('./soldier-new.glb',
     (gltf) => {
       soldierMesh = gltf.scene;
       soldierMesh.traverse((o) => {
@@ -1611,22 +1639,31 @@ function loadSoldier() {
         }
       });
       soldier = new THREE.Group();
-      soldier.add(soldierMesh); // rigged GLB: feet at y=0, no offset needed
-      muzzleAnchor = new THREE.Object3D();
-      // barrel tip, wrapper-local: forward +Z at chest height (the rigged
-      // model faces +Z; the old (0.58,0.43,0) was for the +X-facing model).
-      muzzleAnchor.position.set(0, 1.38, 0.58);
-      soldier.add(muzzleAnchor);
+      soldier.add(soldierMesh); // new GLB: feet at y=0, no offset needed
       soldier.position.copy(S.pos);
       scene.add(soldier);
-      // --- AnimationMixer: 9 Meshy clips -> 7 game states (see setSoldierAnim).
+      // --- AnimationMixer: 12 Meshy clips -> 8 game states (see setSoldierAnim).
       // Strip root motion FIRST (before clipAction), then build the actions.
       soldierMixer = new THREE.AnimationMixer(soldierMesh);
       for (const c of gltf.animations) soldierClips[c.name] = c;
-      stripHipsTrack(soldierClips['Regular_Jump'], 'translation');
-      stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'translation');
-      stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'rotation');
+      // Three.js tracks use '.position' / '.quaternion' — NOT '.translation'
+      // / '.rotation' (the old names silently stripped NOTHING, which the
+      // test-rigged-fix run proved: Jump/Aim still had Hips tracks).
+      stripHipsTrack(soldierClips['Regular_Jump'], 'position');
+      stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'position');
+      stripHipsTrack(soldierClips['Rifle_Aim_Turn_Right'], 'quaternion');
+      // Standing_Reload: strip Hips root motion too (the clip lifts the
+      // body off the ground) — keeps the soldier grounded both when
+      // reloading and when idle reuses the clip frozen (see below).
+      stripHipsTrack(soldierClips['Standing_Reload'], 'position');
+      stripHipsTrack(soldierClips['Standing_Reload'], 'quaternion');
       const mk = (name) => soldierMixer.clipAction(soldierClips[name]);
+      // IDLE = Standing_Reload frozen (Dell: Idle_02 is a generic empty-hand
+      // idle and does not fit a rifle soldier). clipAction caches by clip,
+      // so the frozen idle needs its OWN action from a CLONE of the clip;
+      // the reload action below uses the original clip and plays it fully
+      // when the player presses R / RELOAD — the button script is untouched.
+      soldierActions.idle = soldierMixer.clipAction(soldierClips['Standing_Reload'].clone());
       soldierActions.walk = mk('Walk_Forward_While_Shooting');
       soldierActions.run = mk('Running');
       soldierActions.crouch = mk('Crouch_Walk_Left_with_Gun_inplace');
@@ -1635,12 +1672,13 @@ function loadSoldier() {
       soldierActions.aim = mk('Rifle_Aim_Turn_Right');
       soldierActions.reload = mk('Standing_Reload');
       for (const k of ['walk', 'run', 'crouch', 'aim']) soldierActions[k].setLoop(THREE.LoopRepeat);
-      for (const k of ['jump', 'reload', 'prone']) { soldierActions[k].setLoop(THREE.LoopOnce); soldierActions[k].clampWhenFinished = true; }
+      for (const k of ['jump', 'reload', 'prone', 'idle']) { soldierActions[k].setLoop(THREE.LoopOnce); soldierActions[k].clampWhenFinished = true; }
       // time-scales so one-shot clips match game timing (set on each play):
-      // jump clip 1.87 s vs physics air time 2*jumpVel/gravity; reload clip
-      // 3.30 s vs CFG.reloadTime.
+      // jump clip vs physics air time 2*jumpVel/gravity; reload clip vs CFG.reloadTime.
       soldierJumpScale = soldierClips['Regular_Jump'].duration / (2 * CFG.jumpVel / CFG.gravity);
       soldierReloadScale = soldierClips['Standing_Reload'].duration / CFG.reloadTime;
+      // --- Separate M4: parent to the right-hand bone (see loadRifle).
+      loadRifle();
       soldierLoaded = true;
       setLoadProgress();
     },
@@ -1651,6 +1689,79 @@ function loadSoldier() {
       }
     },
     (err) => { soldierError = err; setLoadProgress(); });
+}
+// ============================================================================
+// RIFLE — ./rifle.glb (separate M4, 0.9 m after scale). The GLB is 2.42 m
+// long (barrel at local -X, stock at +X), so RIFLE_SCALE 0.372 brings it
+// to a real M4 length. rotation.y = PI/2 turns the barrel (-X) to the
+// soldier's forward (+Z). Parented to the right-hand bone
+// (mixamorigRightHand) so it follows the hand in every clip — the Meshy
+// Agent combining method, done in Three.js instead of Blender. The
+// muzzleAnchor rides on the rifle at the barrel tip, so tracers leave the
+// real muzzle. If the rifle fails to load, the soldier still plays and
+// firing uses a fallback anchor on the wrapper (same spot as before).
+// ============================================================================
+let rifleMesh = null;
+let rifleLoaded = false;
+// The Mixamo skeleton is authored in CENTIMETRES: the Armature node has
+// scale 0.01 (verified in the GLB). The skinned soldier mesh compensates
+// via inverse bind matrices, so he renders at the right height — but a
+// REGULAR child object parented to a bone inherits the 0.01 scale and
+// shrinks to 1% (the rifle was invisible: its world bbox was a 2 cm
+// point). Compensate: divide by the armature scale, so the rifle's world
+// length is a real M4 0.9 m. The hand-local position is likewise in cm.
+const ARMATURE_SCALE = 0.01;
+const RIFLE_SCALE = (0.9 / 2.418) / ARMATURE_SCALE; // 37.2 — real M4 0.9 m
+function loadRifle() {
+  // Fallback muzzle anchor on the wrapper (used if the rifle never loads).
+  muzzleAnchor = new THREE.Object3D();
+  muzzleAnchor.position.set(0, 1.38, 0.58);
+  soldier.add(muzzleAnchor);
+  const loader = new GLTFLoader();
+  loader.load('./rifle.glb',
+    (gltf) => {
+      rifleMesh = gltf.scene;
+      rifleMesh.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) {
+            if (!m) continue;
+            m.envMapIntensity = 0.25;
+            if ('metalness' in m) m.metalness = 0; // matte black, not chrome
+            // The bright sun + exposure 2.1 washes the black out to grey
+            // in-game (same wash-out the soldier had) — darken the texture
+            // so the M4 stays matte black. Verified by in-game screenshot.
+            if (m.color) m.color.multiplyScalar(0.35);
+            m.needsUpdate = true;
+          }
+        }
+      });
+      // Find the right-hand bone (GLTFLoader sanitizes ':' out of the
+      // name, so it is 'mixamorigRightHand' in the scene).
+      let hand = null;
+      soldierMesh.traverse((o) => { if (o.isBone && /RightHand$/.test(o.name)) hand = o; });
+      if (!hand) { console.warn('RIFLE: RightHand bone not found, rifle not attached'); return; }
+      rifleMesh.scale.setScalar(RIFLE_SCALE);
+      rifleMesh.rotation.y = Math.PI; // barrel (-X) -> forward (+Z) in the hand frame (verified by render: PI/2 pointed the barrel UP)
+      // Grip offset (hand-local CENTIMETRES — the skeleton is in cm): the
+      // pistol grip sits at rifle-local (~+0.15 X, ~0.15 Y); after scale
+      // (37.2) + Y-rotation (PI) it lands at hand-local (-5.6, +5.6, 0) cm,
+      // so offset the rifle the opposite way to put the grip in the palm
+      // (6 cm = 0.06 m in world). Tuned by render (see rifle-attach renders).
+      rifleMesh.position.set(6, -6, 0);
+      hand.add(rifleMesh);
+      // Muzzle anchor: move it onto the rifle at the barrel tip
+      // (rifle-local X -1.21, barrel centerline Y ~0.6).
+      soldier.remove(muzzleAnchor);
+      muzzleAnchor = new THREE.Object3D();
+      muzzleAnchor.position.set(-1.21, 0.6, 0);
+      rifleMesh.add(muzzleAnchor);
+      rifleLoaded = true;
+      updateRiflePose(soldierAnimState); // set the carry pose for the current state
+    },
+    undefined,
+    (err) => { console.warn('RIFLE: failed to load rifle.glb', err); });
 }
 // ============================================================================
 // MESHY BUILDINGS — ./apartment.glb (12 m) + ./house.glb (3.5 m, scaled 1.5x).
@@ -1819,7 +1930,7 @@ function setLoadProgress() {
     + (houseLoaded ? 0.15 : 0) + (carLoaded ? 0.15 : 0));
   loadBarEl.style.width = Math.round(frac * 100) + '%';
   if (soldierError) {
-    loadTextEl.textContent = 'Could not load soldier.glb — check the file is in the game folder.';
+    loadTextEl.textContent = 'Could not load soldier-new.glb — check the file is in the game folder.';
   } else if (assetsDone()) {
     const n = meshyPlots.apartments.length + meshyPlots.houses.length;
     loadTextEl.textContent = 'Ready. Soldier loaded · ' + n + ' Meshy buildings · car ready'
